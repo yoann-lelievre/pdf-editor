@@ -107,5 +107,12 @@
   "mode.edit": "Edit",
   "mode.read": "Read",
   "mode.edit.aria": "Switch to editing mode",
-  "mode.read.aria": "Back to reading mode"
+  "mode.read.aria": "Back to reading mode",
+  "panel.thumbs": "Thumbnails",
+  "panel.thumbsShow": "Show thumbnails",
+  "panel.thumbsHide": "Hide thumbnails",
+  "panel.toolsShow": "Tools",
+  "panel.toolsHide": "Collapse the toolbar",
+  "fullscreen.enter": "Full screen",
+  "fullscreen.exit": "Exit full screen"
 }

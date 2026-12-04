@@ -38,6 +38,11 @@
     <symbol id="i-fit-page" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-thumbs" viewBox="0 0 24 24"><path d="M4 4h6v7H4zM14 4h6v7h-6zM4 14h6v6H4zM14 14h6v6h-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-exit-fullscreen" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
 
   <header class="topbar">
@@ -53,6 +58,7 @@
         <span class="mode-to-edit"><svg aria-hidden="true"><use href="#i-edit"/></svg><span data-i18n="mode.edit"></span></span>
         <span class="mode-to-read"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="mode.read"></span></span>
       </button>
+      <button type="button" class="icon-btn" id="btn-fullscreen" data-i18n-aria="fullscreen.enter" data-i18n-title="fullscreen.enter"><svg aria-hidden="true"><use href="#i-fullscreen"/></svg></button>
       <label class="lang" data-i18n-title="lang.label">
         <svg aria-hidden="true"><use href="#i-globe"/></svg>
         <!-- Transparent native select over the globe: only the icon shows, the names appear in the open menu. -->
@@ -78,11 +84,12 @@
     </section>
 
     <section id="editor" class="editor" hidden>
-      <nav class="thumbs-wrap" data-i18n-aria="thumbs.aria">
+      <nav class="thumbs-wrap" id="thumbs-wrap" data-i18n-aria="thumbs.aria">
         <ol id="thumbs" class="thumbs"></ol>
       </nav>
       <div class="viewer" id="viewer">
         <div class="pager">
+          <button type="button" class="icon-btn" id="btn-thumbs" aria-controls="thumbs-wrap" data-i18n-aria="panel.thumbs" data-i18n-title="panel.thumbs"><svg aria-hidden="true"><use href="#i-thumbs"/></svg></button>
           <button type="button" class="icon-btn" id="btn-prev" data-i18n-aria="page.prev"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
           <span id="page-indicator" class="page-indicator" aria-live="polite"></span>
           <button type="button" class="icon-btn" id="btn-next" data-i18n-aria="page.next"><svg aria-hidden="true"><use href="#i-right"/></svg></button>
@@ -117,6 +124,10 @@
         <button type="button" class="tool" id="btn-move-left" data-i18n-aria="tool.moveLeft.aria"><svg aria-hidden="true"><use href="#i-left"/></svg><span data-i18n="tool.moveLeft"></span></button>
         <button type="button" class="tool" id="btn-move-right" data-i18n-aria="tool.moveRight.aria"><svg aria-hidden="true"><use href="#i-right"/></svg><span data-i18n="tool.moveRight"></span></button>
         <button type="button" class="tool danger" id="btn-delete-page"><svg aria-hidden="true"><use href="#i-trash"/></svg><span data-i18n="tool.deletePage"></span></button>
+        <button type="button" class="icon-btn collapse-btn" id="btn-tools-collapse" aria-controls="toolbar" aria-expanded="true" data-i18n-aria="panel.toolsHide" data-i18n-title="panel.toolsHide"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      </div>
+      <div class="panel-handle" id="tools-handle">
+        <button type="button" class="handle-btn" id="btn-tools-expand" aria-controls="toolbar" aria-expanded="false"><svg aria-hidden="true"><use href="#i-up"/></svg><span data-i18n="panel.toolsShow"></span></button>
       </div>
       <div class="toolbar selbar" id="selbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
         <input type="text" id="annot-text" class="annot-input" autocomplete="off" spellcheck="false" data-i18n-aria="selection.textField">
@@ -177,6 +188,7 @@
     </div>
   </dialog>
 
+  <button type="button" class="exit-fullscreen" id="btn-exit-fullscreen" data-i18n-aria="fullscreen.exit" data-i18n-title="fullscreen.exit"><svg aria-hidden="true"><use href="#i-exit-fullscreen"/></svg></button>
   <div id="busy" class="busy" hidden>
     <div class="spinner" aria-hidden="true"></div>
     <p id="busy-text" role="status"></p>

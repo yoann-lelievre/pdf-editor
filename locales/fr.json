@@ -107,5 +107,12 @@
   "mode.edit": "Éditer",
   "mode.read": "Lecture",
   "mode.edit.aria": "Passer en mode édition",
-  "mode.read.aria": "Revenir au mode lecture"
+  "mode.read.aria": "Revenir au mode lecture",
+  "panel.thumbs": "Miniatures",
+  "panel.thumbsShow": "Afficher les miniatures",
+  "panel.thumbsHide": "Masquer les miniatures",
+  "panel.toolsShow": "Outils",
+  "panel.toolsHide": "Replier la barre d’outils",
+  "fullscreen.enter": "Plein écran",
+  "fullscreen.exit": "Quitter le plein écran"
 }

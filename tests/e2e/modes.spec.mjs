@@ -24,6 +24,7 @@ test('15b. switching modes keeps document, page, objects and zoom', async ({ app
   await openPdf(page, 'multi.pdf', { edit: false });
   await page.click('#btn-next');
   await expect(page.locator('#page-indicator')).toHaveText('2 / 4');
+  await expect(page.locator('#page-canvas')).toHaveAttribute('aria-label', /2/); // page 2 bitmap swapped in
   await waitRendered(page, () => true);
   const before = await pageMetrics(page);
   await page.click('#btn-zoom');

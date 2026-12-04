@@ -59,6 +59,7 @@ for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-lay
   'busy-text', 'toast', 'drop-overlay', 'dlg-sign', 'tab-draw', 'tab-import', 'panel-draw', 'panel-import',
   'sign-pad', 'btn-sign-clear', 'btn-sign-pick', 'file-sign', 'sign-import-preview', 'sign-remember', 'saved-sign',
   'saved-sign-img', 'btn-sign-use-saved', 'btn-sign-forget', 'btn-sign-cancel', 'btn-sign-apply',
+  'btn-thumbs', 'btn-tools-collapse', 'btn-tools-expand', 'btn-fullscreen', 'btn-exit-fullscreen',
   'btn-zoom', 'zoom-menu', 'btn-zoom-in', 'btn-zoom-out', 'btn-zoom-width', 'btn-zoom-page', 'zoom-value']) {
   el[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = $(id);
 }
@@ -1533,6 +1534,65 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'PageUp') { e.preventDefault(); goTo(state.current - 1); }
 });
 
+// ---------------------------------------------------------------------------
+// Collapsible panels (state remembered on the device) and full screen
+// ---------------------------------------------------------------------------
+const UI_KEY = 'pdf-editor.ui';
+const panels = { thumbs: true, tools: true, format: true };
+try { Object.assign(panels, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* defaults */ }
+
+function applyPanels() {
+  const body = document.body.classList;
+  body.toggle('thumbs-collapsed', !panels.thumbs);
+  body.toggle('tools-collapsed', !panels.tools);
+  body.toggle('format-collapsed', !panels.format);
+  el.btnThumbs.setAttribute('aria-expanded', String(panels.thumbs));
+  el.btnThumbs.setAttribute('aria-label', t(panels.thumbs ? 'panel.thumbsHide' : 'panel.thumbsShow'));
+  el.btnThumbs.title = el.btnThumbs.getAttribute('aria-label');
+  el.btnToolsCollapse.setAttribute('aria-expanded', String(panels.tools));
+  el.btnToolsExpand.setAttribute('aria-expanded', String(panels.tools));
+  document.dispatchEvent(new CustomEvent('panelschange'));
+}
+
+function setPanel(name, open) {
+  panels[name] = open;
+  try { localStorage.setItem(UI_KEY, JSON.stringify(panels)); } catch { /* private mode */ }
+  applyPanels();
+}
+
+el.btnThumbs.addEventListener('click', () => setPanel('thumbs', !panels.thumbs));
+el.btnToolsCollapse.addEventListener('click', () => { setPanel('tools', false); el.btnToolsExpand.focus({ preventScroll: true }); });
+el.btnToolsExpand.addEventListener('click', () => { setPanel('tools', true); el.btnToolsCollapse.focus({ preventScroll: true }); });
+
+// Full screen: Fullscreen API where available (Android, iPad, desktop); elsewhere (iPhone) the
+// interface is simply hidden. In both cases only a small floating button remains to leave.
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+async function enterFullscreen() {
+  document.body.classList.add('ui-hidden');
+  const root = document.documentElement;
+  const request = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (request) {
+    try { await request.call(root, { navigationUI: 'hide' }); } catch { /* not allowed: UI stays hidden */ }
+  }
+  el.btnExitFullscreen.focus({ preventScroll: true });
+}
+async function exitFullscreen() {
+  document.body.classList.remove('ui-hidden');
+  if (fsElement()) {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    try { await exit.call(document); } catch { /* already left */ }
+  }
+  el.btnFullscreen.focus({ preventScroll: true });
+}
+const onFsChange = () => { if (!fsElement()) document.body.classList.remove('ui-hidden'); };
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+el.btnFullscreen.addEventListener('click', enterFullscreen);
+el.btnExitFullscreen.addEventListener('click', exitFullscreen);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('ui-hidden') && !fsElement()) exitFullscreen();
+});
+
 // Custom pop-up menus (no native <select>): toggled by a button with aria-expanded.
 function setupMenu(button, menu) {
   const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false'); };
@@ -1617,6 +1677,7 @@ el.langSelect.addEventListener('change', async () => {
 });
 document.addEventListener('langchange', () => {
   el.langSelect.value = getLanguage();
+  applyPanels();
   el.btnMode.setAttribute('aria-label', t(isEditing() ? 'mode.read.aria' : 'mode.edit.aria'));
   if (state.pages.length) {
     updatePager();
@@ -1676,6 +1737,7 @@ async function init() {
   el.langSelect.value = getLanguage();
   measureBaseline();
   applyTranslations();
+  applyPanels();
   setupServiceWorker();
   document.body.classList.add('ready');
 }

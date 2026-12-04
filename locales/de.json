@@ -107,5 +107,12 @@
   "mode.edit": "Bearbeiten",
   "mode.read": "Lesen",
   "mode.edit.aria": "In den Bearbeitungsmodus wechseln",
-  "mode.read.aria": "Zurück zum Lesemodus"
+  "mode.read.aria": "Zurück zum Lesemodus",
+  "panel.thumbs": "Miniaturansichten",
+  "panel.thumbsShow": "Miniaturansichten einblenden",
+  "panel.thumbsHide": "Miniaturansichten ausblenden",
+  "panel.toolsShow": "Werkzeuge",
+  "panel.toolsHide": "Werkzeugleiste einklappen",
+  "fullscreen.enter": "Vollbild",
+  "fullscreen.exit": "Vollbild beenden"
 }
