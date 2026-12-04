@@ -358,3 +358,30 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
   .tool { flex: 0 1 7.5rem; font-size: .8rem; }
   .toast { bottom: calc(88px + var(--sab)); }
 }
+
+/* Reading / editing modes ------------------------------------------------- */
+#btn-mode .mode-to-read, body[data-mode="edit"] #btn-mode .mode-to-edit { display: none; }
+body[data-mode="edit"] #btn-mode .mode-to-read { display: contents; }
+#btn-mode .mode-to-edit { display: contents; }
+body[data-mode="read"] #btn-add,
+body[data-mode="read"] .toolbar,
+body[data-mode="read"] #btn-save,
+body[data-mode="edit"] #btn-edit { display: none !important; }
+body[data-mode="read"] .annot { pointer-events: none; cursor: default; }
+body[data-mode="read"] .annot.selected { outline: 0; }
+
+/* Floating action button: one per screen, inside the viewer so it never covers bars. */
+.viewer { position: relative; }
+.fab {
+  position: absolute; z-index: 30;
+  right: calc(16px + var(--sar)); bottom: 16px;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 52px; min-width: 52px; padding: 0 20px;
+  border: 0; border-radius: 26px;
+  background: var(--primary); color: var(--primary-text);
+  font-weight: 700; box-shadow: 0 6px 18px rgba(0,0,0,.3);
+  cursor: pointer; touch-action: manipulation;
+  transition: transform .2s ease, opacity .2s ease;
+}
+.fab:disabled { opacity: .5; }
+.fab.retracted { transform: translateY(calc(100% + 24px)); opacity: 0; pointer-events: none; }

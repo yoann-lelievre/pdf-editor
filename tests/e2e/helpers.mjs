@@ -27,11 +27,25 @@ export const test = base.extend({
   },
 });
 
-export async function openPdf(page, name) {
+export async function openPdf(page, name, { edit = true } = {}) {
   await page.setInputFiles('#file-open', fixture(name));
   await expect(page.locator('#editor')).toBeVisible();
   await expect(page.locator('#page-indicator')).toHaveText(/^1 \/ \d+$/);
   await expect(page.locator('#page')).toHaveAttribute('data-page-id', /.+/); // first page rendered
+  await expect(page.locator('body')).toHaveAttribute('data-mode', 'read'); // documents open in reading mode
+  if (edit) await editMode(page);
+}
+
+export async function editMode(page) {
+  await page.click('#btn-edit');
+  await expect(page.locator('body')).toHaveAttribute('data-mode', 'edit');
+  await settled(page);
+}
+
+/** No re-render pending (the toolbar appearing resizes the view). */
+export async function settled(page) {
+  await page.waitForTimeout(200); // ResizeObserver + debounce
+  await expect(page.locator('#page')).not.toHaveAttribute('data-stale', '1');
 }
 
 export async function addPdfs(page, names) {
@@ -154,7 +168,7 @@ export async function pageMetrics(page) {
     const r = document.getElementById('page').getBoundingClientRect();
     const c = document.getElementById('page-canvas');
     return { w: r.width, h: r.height, cw: c.width, ch: c.height, dpr: window.devicePixelRatio,
-      transform: document.getElementById('page').style.transform };
+      transform: document.getElementById('page').style.transform, stale: !!document.getElementById('page').dataset.stale };
   });
 }
 
@@ -162,6 +176,6 @@ export async function pageMetrics(page) {
 export async function waitRendered(page, predicate) {
   await expect.poll(async () => {
     const m = await pageMetrics(page);
-    return !m.transform && predicate(m);
+    return !m.transform && !m.stale && predicate(m);
   }, { timeout: 10_000 }).toBe(true);
 }

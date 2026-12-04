@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="app.js"></script>
 </head>
-<body>
+<body data-mode="read">
   <svg xmlns="http://www.w3.org/2000/svg" hidden>
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-add" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
@@ -36,6 +36,8 @@
     <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8M8 10.5h5M10.5 8v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-fit-width" viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M7 12h10M7 12l3-3M7 12l3 3M17 12l-3-3M17 12l-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-fit-page" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
   </svg>
 
   <header class="topbar">
@@ -47,8 +49,9 @@
       <button type="button" class="tb" id="btn-add" disabled data-i18n-aria="action.add.aria">
         <svg aria-hidden="true"><use href="#i-add"/></svg><span data-i18n="action.add"></span>
       </button>
-      <button type="button" class="tb primary" id="btn-save" disabled data-i18n-aria="action.save.aria">
-        <svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span>
+      <button type="button" class="tb" id="btn-mode" aria-pressed="false" disabled>
+        <span class="mode-to-edit"><svg aria-hidden="true"><use href="#i-edit"/></svg><span data-i18n="mode.edit"></span></span>
+        <span class="mode-to-read"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="mode.read"></span></span>
       </button>
       <label class="lang" data-i18n-title="lang.label">
         <svg aria-hidden="true"><use href="#i-globe"/></svg>
@@ -96,6 +99,8 @@
             </div>
           </div>
         </div>
+        <button type="button" class="fab" id="btn-edit" data-i18n-aria="mode.edit.aria"><svg aria-hidden="true"><use href="#i-edit"/></svg><span data-i18n="mode.edit"></span></button>
+        <button type="button" class="fab" id="btn-save" data-i18n-aria="action.save.aria"><svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span></button>
         <div class="stage" id="stage">
           <div class="stage-inner" id="stage-inner">
             <div class="page" id="page">

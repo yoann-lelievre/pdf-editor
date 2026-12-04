@@ -103,5 +103,9 @@
   "zoom.out": "Zoom arrière",
   "zoom.fitWidth": "Ajuster à la largeur",
   "zoom.fitPage": "Page entière",
-  "zoom.percent": "{value} %"
+  "zoom.percent": "{value} %",
+  "mode.edit": "Éditer",
+  "mode.read": "Lecture",
+  "mode.edit.aria": "Passer en mode édition",
+  "mode.read.aria": "Revenir au mode lecture"
 }

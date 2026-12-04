@@ -103,5 +103,9 @@
   "zoom.out": "Verkleinern",
   "zoom.fitWidth": "An Breite anpassen",
   "zoom.fitPage": "Ganze Seite",
-  "zoom.percent": "{value} %"
+  "zoom.percent": "{value} %",
+  "mode.edit": "Bearbeiten",
+  "mode.read": "Lesen",
+  "mode.edit.aria": "In den Bearbeitungsmodus wechseln",
+  "mode.read.aria": "Zurück zum Lesemodus"
 }

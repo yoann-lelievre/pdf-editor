@@ -43,6 +43,7 @@ const state = {
   selected: null,
   dirty: false,
   zoom: { mode: 'page' }, // kept across pages, modes and language changes
+  mode: 'read', // 'read' (document only, navigation + zoom) or 'edit' (editing tools)
 };
 let seq = 0;
 const uid = (p) => `${p}${++seq}`;
@@ -51,7 +52,7 @@ let baselineRatio = 0.8; // measured at startup for the actual sans-serif font
 const $ = (id) => document.getElementById(id);
 const el = {};
 for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-layer', 'stage', 'page-indicator',
-  'btn-open', 'btn-add', 'btn-save', 'btn-open-empty', 'file-open', 'file-add', 'lang-select',
+  'btn-open', 'btn-add', 'btn-save', 'btn-edit', 'btn-mode', 'btn-open-empty', 'file-open', 'file-add', 'lang-select',
   'btn-prev', 'btn-next', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
   'toolbar', 'selbar', 'annot-text', 'size-group', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
   'btn-annot-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
@@ -212,6 +213,7 @@ async function openFiles(files, { append }) {
       state.current = 0;
       state.baseName = list[0].name.replace(/\.pdf$/i, '') || 'document';
       state.dirty = false;
+      setMode('read'); // a freshly opened document starts in reading mode
     } else {
       const firstNew = state.pages.length;
       state.pages.push(...newPages);
@@ -254,7 +256,23 @@ function showEditor() {
   el.editor.hidden = !has;
   el.btnAdd.disabled = !has;
   el.btnSave.disabled = !has;
+  el.btnMode.disabled = !has;
 }
+
+// ---------------------------------------------------------------------------
+// Reading / editing modes. Switching only toggles UI: document, page and zoom are untouched.
+// ---------------------------------------------------------------------------
+function setMode(mode) {
+  if (mode !== 'edit') mode = 'read';
+  if (mode === 'read') select(null);
+  state.mode = mode;
+  document.body.dataset.mode = mode;
+  el.btnMode.setAttribute('aria-pressed', String(mode === 'edit'));
+  el.btnMode.setAttribute('aria-label', t(mode === 'edit' ? 'mode.read.aria' : 'mode.edit.aria'));
+  for (const node of el.annotLayer.children) node.tabIndex = mode === 'edit' ? 0 : -1;
+  document.dispatchEvent(new CustomEvent('modechange', { detail: { mode } }));
+}
+const isEditing = () => state.mode === 'edit';
 
 // ---------------------------------------------------------------------------
 // Thumbnails: rendered lazily, released when far off-screen
@@ -389,7 +407,7 @@ const LONG_PRESS_MS = 350;
 const MOVE_TOLERANCE = 8;
 
 function onThumbPointerDown(e) {
-  if (e.button !== 0 || drag) return;
+  if (e.button !== 0 || drag || !isEditing()) return; // reordering is an editing action
   const li = e.currentTarget;
   drag = {
     li, pointerId: e.pointerId, type: e.pointerType, startX: e.clientX, startY: e.clientY,
@@ -710,6 +728,7 @@ async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
   el.page.style.width = `${cssW}px`;
   el.page.style.height = `${cssH}px`;
   el.page.dataset.pageId = page.id;
+  delete el.page.dataset.stale;
   p.cleanup();
   if (anchor && samePage) {
     el.stage.scrollLeft = el.page.offsetLeft + anchor.x * scale - (anchor.cx - el.stage.getBoundingClientRect().left);
@@ -723,13 +742,19 @@ async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
   document.dispatchEvent(new CustomEvent('pagerendered'));
 }
 
+// Any change of the visible area (window, keyboard, panels, mode) re-fits the page, keeping the centre.
 let resizeTimer;
-window.addEventListener('resize', () => {
+let lastStageSize = '';
+new ResizeObserver(() => {
+  const size = `${el.stage.clientWidth}x${el.stage.clientHeight}`;
+  if (size === lastStageSize) return;
+  lastStageSize = size;
+  if (state.pages.length) el.page.dataset.stale = '1'; // a re-render is pending (used by tests)
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    if (state.pages.length) renderCurrent({ anchor: anchorAt(stageCenter().cx, stageCenter().cy) });
-  }, 150);
-});
+    if (state.pages.length && !el.editor.hidden) renderCurrent({ anchor: anchorAt(stageCenter().cx, stageCenter().cy) });
+  }, 120);
+}).observe(el.stage);
 
 // Pinch (two fingers) and double-tap on the stage. One-finger panning stays native (touch-action: pan-x pan-y).
 let pinch = null;
@@ -837,7 +862,7 @@ function makeAnnotEl(a) {
   const node = document.createElement('div');
   node.className = `annot annot-${a.type}`;
   node.dataset.annotId = a.id;
-  node.tabIndex = 0;
+  node.tabIndex = isEditing() ? 0 : -1;
   node.setAttribute('role', 'button');
   if (a.type === 'image') {
     const img = document.createElement('img');
@@ -979,7 +1004,7 @@ function validateTextInput(text) {
 
 let gesture = null;
 function startAnnotGesture(e, a, mode) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || !isEditing()) return;
   e.stopPropagation();
   e.preventDefault();
   if (state.selected !== a.id) select(a.id);
@@ -1465,6 +1490,8 @@ el.fileAdd.addEventListener('change', () => {
   openFiles(files, { append: true }).catch(reportError);
 });
 el.btnSave.addEventListener('click', () => { select(null); exportPdf(); });
+el.btnEdit.addEventListener('click', () => setMode('edit'));
+el.btnMode.addEventListener('click', () => setMode(isEditing() ? 'read' : 'edit'));
 el.btnPrev.addEventListener('click', () => goTo(state.current - 1));
 el.btnNext.addEventListener('click', () => goTo(state.current + 1));
 el.btnText.addEventListener('click', addText);
@@ -1590,6 +1617,7 @@ el.langSelect.addEventListener('change', async () => {
 });
 document.addEventListener('langchange', () => {
   el.langSelect.value = getLanguage();
+  el.btnMode.setAttribute('aria-label', t(isEditing() ? 'mode.read.aria' : 'mode.edit.aria'));
   if (state.pages.length) {
     updatePager();
     for (const node of el.annotLayer.children) {
