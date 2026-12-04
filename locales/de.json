@@ -114,5 +114,16 @@
   "panel.toolsShow": "Werkzeuge",
   "panel.toolsHide": "Werkzeugleiste einklappen",
   "fullscreen.enter": "Vollbild",
-  "fullscreen.exit": "Vollbild beenden"
+  "fullscreen.exit": "Vollbild beenden",
+  "format.bold": "Fett",
+  "format.italic": "Kursiv",
+  "format.color": "Textfarbe",
+  "format.align": "Ausrichtung",
+  "color.black": "Schwarz",
+  "color.blue": "Blau",
+  "color.red": "Rot",
+  "color.green": "Grün",
+  "align.left": "Linksbündig",
+  "align.center": "Zentriert",
+  "align.right": "Rechtsbündig"
 }

@@ -114,5 +114,16 @@
   "panel.toolsShow": "Outils",
   "panel.toolsHide": "Replier la barre d’outils",
   "fullscreen.enter": "Plein écran",
-  "fullscreen.exit": "Quitter le plein écran"
+  "fullscreen.exit": "Quitter le plein écran",
+  "format.bold": "Gras",
+  "format.italic": "Italique",
+  "format.color": "Couleur du texte",
+  "format.align": "Alignement",
+  "color.black": "Noir",
+  "color.blue": "Bleu",
+  "color.red": "Rouge",
+  "color.green": "Vert",
+  "align.left": "Aligner à gauche",
+  "align.center": "Centrer",
+  "align.right": "Aligner à droite"
 }

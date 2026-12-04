@@ -97,7 +97,7 @@ export async function inspectPdf(bytes) {
     const tc = await p.getTextContent();
     const items = tc.items.filter((it) => it.str.trim()).map((it) => {
       const m = Util.transform(vp.transform, it.transform);
-      return { str: it.str, x: m[4], y: m[5], a: m[0], b: m[1], c: m[2], d: m[3] };
+      return { str: it.str, x: m[4], y: m[5], w: it.width, a: m[0], b: m[1], c: m[2], d: m[3] };
     });
     const ops = await p.getOperatorList();
     const images = [];
@@ -178,4 +178,9 @@ export async function waitRendered(page, predicate) {
     const m = await pageMetrics(page);
     return !m.transform && !m.stale && predicate(m);
   }, { timeout: 10_000 }).toBe(true);
+}
+
+/** Type into the text annotation being edited in place (contenteditable). */
+export async function typeText(page, text) {
+  await page.locator('.annot.editing .annot-label').fill(text);
 }

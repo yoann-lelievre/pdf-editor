@@ -1,4 +1,4 @@
-import { test, expect, openPdf, save, inspectPdf } from './helpers.mjs';
+import { test, expect, openPdf, save, inspectPdf, typeText } from './helpers.mjs';
 
 async function waitForSwControl(page) {
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -15,7 +15,7 @@ async function useTheApp(page) {
   await expect(page.locator('#thumbs .thumb')).toHaveCount(6);
   await page.locator('#thumbs .thumb-btn').first().click();
   await page.click('#btn-text');
-  await page.fill('#annot-text', 'Hors ligne é ß');
+  await typeText(page, 'Hors ligne é ß');
   await page.click('#btn-annot-done');
   await page.click('#btn-date');
   await page.click('#btn-annot-done');

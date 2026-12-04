@@ -54,7 +54,8 @@ const el = {};
 for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-layer', 'stage', 'page-indicator',
   'btn-open', 'btn-add', 'btn-save', 'btn-edit', 'btn-mode', 'btn-open-empty', 'file-open', 'file-add', 'lang-select',
   'btn-prev', 'btn-next', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
-  'toolbar', 'selbar', 'annot-text', 'size-group', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
+  'toolbar', 'formatbar', 'fmt-text', 'btn-bold', 'btn-italic', 'btn-color', 'color-menu', 'color-swatch',
+  'btn-align', 'align-menu', 'align-icon', 'stage-inner', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
   'btn-annot-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
   'busy-text', 'toast', 'drop-overlay', 'dlg-sign', 'tab-draw', 'tab-import', 'panel-draw', 'panel-import',
   'sign-pad', 'btn-sign-clear', 'btn-sign-pick', 'file-sign', 'sign-import-preview', 'sign-remember', 'saved-sign',
@@ -853,9 +854,20 @@ function measureBaseline() {
 function renderAnnots() {
   const page = currentPage();
   const layer = el.annotLayer;
-  layer.replaceChildren();
-  if (!page) return;
-  for (const a of page.annots) layer.append(makeAnnotEl(a));
+  if (!page) {
+    stopEditing();
+    layer.replaceChildren();
+    return;
+  }
+  // Nodes are reused across re-renders (zoom, resize) so a text being edited keeps focus and caret.
+  const ids = new Set(page.annots.map((a) => a.id));
+  if (editing && !ids.has(editing)) stopEditing();
+  for (const n of [...layer.children]) if (!ids.has(n.dataset.annotId)) n.remove();
+  for (const a of page.annots) {
+    const node = annotNode(a.id);
+    if (node) layoutAnnot(node, a);
+    else layer.append(makeAnnotEl(a));
+  }
   updateSelectionUI();
 }
 
@@ -877,9 +889,25 @@ function makeAnnotEl(a) {
     handle.addEventListener('pointerdown', (e) => startAnnotGesture(e, a, 'resize'));
     node.append(handle);
   } else {
-    const span = document.createElement('span');
-    span.className = 'annot-label';
-    node.append(span);
+    const label = document.createElement('span');
+    label.className = 'annot-label';
+    label.spellcheck = false;
+    label.addEventListener('input', () => onLabelInput(a, label));
+    label.addEventListener('keydown', (e) => onLabelKey(e, a));
+    label.addEventListener('beforeinput', (e) => { if (e.inputType.startsWith('format')) e.preventDefault(); });
+    label.addEventListener('paste', (e) => {
+      // Plain text only (needed where contenteditable="plaintext-only" is not supported).
+      e.preventDefault();
+      const text = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n');
+      document.execCommand('insertText', false, a.type === 'date' ? text.replace(/\n/g, ' ') : text);
+    });
+    node.append(label);
+    node.addEventListener('click', () => {
+      // Second tap on an already selected text: edit it in place (focus inside a click keeps
+      // iOS willing to open the keyboard).
+      if (pendingEdit === a.id) startEditing(a);
+      pendingEdit = null;
+    });
   }
   node.addEventListener('pointerdown', (e) => startAnnotGesture(e, a, 'move'));
   node.addEventListener('keydown', (e) => onAnnotKey(e, a));
@@ -900,7 +928,12 @@ function layoutAnnot(node, a) {
     node.style.height = `${a.h * viewScale}px`;
   } else {
     node.style.fontSize = `${a.fontSize * viewScale}px`;
-    node.querySelector('.annot-label').textContent = a.text || ' ';
+    node.style.fontWeight = a.bold ? '700' : '400';
+    node.style.fontStyle = a.italic ? 'italic' : 'normal';
+    node.style.color = a.color || COLORS[0].value;
+    node.style.textAlign = a.align || 'left';
+    // Never rewrite the text under the caret.
+    if (editing !== a.id) node.querySelector('.annot-label').textContent = a.text || ' ';
   }
   node.setAttribute('aria-label', annotAria(a));
   node.classList.toggle('selected', state.selected === a.id);
@@ -916,7 +949,8 @@ function textBoxSize(a) {
     const r = node.getBoundingClientRect();
     return { w: r.width / viewScale, h: r.height / viewScale };
   }
-  return { w: a.text.length * a.fontSize * 0.55, h: a.fontSize * 1.2 };
+  const lines = a.text.split('\n');
+  return { w: Math.max(...lines.map((l) => l.length)) * a.fontSize * 0.55, h: lines.length * a.fontSize * 1.2 };
 }
 
 function clampAnnot(a) {
@@ -949,20 +983,22 @@ function centerOf(w, h) {
   };
 }
 
+const TEXT_DEFAULTS = { bold: false, italic: false, color: '#000000', align: 'left' };
+
 function addText() {
   const fontSize = DEFAULT_FONT;
   const text = t('annot.defaultText');
   const pos = centerOf(text.length * fontSize * 0.55, fontSize * 1.2);
-  addAnnot({ id: uid('a'), type: 'text', text, fontSize, ...pos });
-  el.annotText.focus();
-  el.annotText.select();
+  const a = { id: uid('a'), type: 'text', text, fontSize, ...TEXT_DEFAULTS, ...pos };
+  addAnnot(a);
+  startEditing(a, { selectAll: true });
 }
 
 function addDate() {
   const fontSize = DEFAULT_FONT;
   const text = formatDate(new Date());
   const pos = centerOf(text.length * fontSize * 0.55, fontSize * 1.2);
-  addAnnot({ id: uid('a'), type: 'date', text, fontSize, ...pos });
+  addAnnot({ id: uid('a'), type: 'date', text, fontSize, ...TEXT_DEFAULTS, ...pos });
   toast(t('toast.dateInserted', { date: text }));
 }
 
@@ -975,6 +1011,7 @@ function addImageAnnot(imageId) {
 }
 
 function select(id) {
+  if (editing && editing !== id) stopEditing();
   state.selected = id;
   for (const n of el.annotLayer.children) n.classList.toggle('selected', n.dataset.annotId === id);
   updateSelectionUI();
@@ -983,35 +1020,163 @@ function select(id) {
 function updateSelectionUI() {
   const a = state.selected && findAnnot(state.selected);
   if (!a) state.selected = null;
-  el.selbar.hidden = !a;
+  el.formatbar.hidden = !a;
   el.toolbar.hidden = !!a;
-  if (!a) return;
+  document.body.classList.toggle('has-selection', !!a);
+  if (!a) {
+    closeFormatMenus();
+    return;
+  }
   const isText = a.type !== 'image';
-  el.annotText.hidden = !isText;
-  el.sizeGroup.hidden = !isText;
-  if (isText) {
-    if (document.activeElement !== el.annotText) el.annotText.value = a.text;
-    el.sizeValue.textContent = t('selection.size', { size: Math.round(a.fontSize) });
-    validateTextInput(a.text);
+  el.fmtText.hidden = !isText;
+  if (!isText) return;
+  el.sizeValue.textContent = t('selection.size', { size: Math.round(a.fontSize) });
+  el.btnSizeDown.disabled = a.fontSize <= MIN_FONT;
+  el.btnSizeUp.disabled = a.fontSize >= MAX_FONT;
+  el.btnBold.setAttribute('aria-pressed', String(!!a.bold));
+  el.btnItalic.setAttribute('aria-pressed', String(!!a.italic));
+  const color = a.color || COLORS[0].value;
+  el.colorSwatch.style.background = color;
+  for (const item of el.colorMenu.children) item.setAttribute('aria-checked', String(item.dataset.value === color));
+  const align = ALIGNS.find((x) => x.value === (a.align || 'left'));
+  el.alignIcon.setAttribute('href', align.icon);
+  for (const item of el.alignMenu.children) item.setAttribute('aria-checked', String(item.dataset.value === align.value));
+  const label = annotNode(a.id)?.querySelector('.annot-label');
+  if (label) label.setAttribute('aria-invalid', String(unsupportedChars(a.text).length > 0));
+}
+
+// --- In-place text editing ------------------------------------------------------------------
+let editing = null; // id of the text annotation being typed into
+let pendingEdit = null; // id of a selected text tapped again without moving
+
+function editorLabel() { return editing ? annotNode(editing)?.querySelector('.annot-label') : null; }
+
+function readLabel(label) {
+  let text = label.innerText.replace(/\r\n?/g, '\n');
+  if (label.lastChild?.nodeName === 'BR') text = text.replace(/\n$/, '');
+  return text;
+}
+
+function startEditing(a, { selectAll = false } = {}) {
+  if (!a || a.type === 'image' || !isEditing()) return;
+  if (state.selected !== a.id) select(a.id);
+  const node = annotNode(a.id);
+  if (!node) return;
+  const label = node.querySelector('.annot-label');
+  if (editing !== a.id) {
+    stopEditing();
+    editing = a.id;
+    node.classList.add('editing');
+    label.contentEditable = 'plaintext-only';
+    if (label.contentEditable !== 'plaintext-only') label.contentEditable = 'true';
+    label.setAttribute('role', 'textbox');
+    label.setAttribute('aria-multiline', String(a.type === 'text'));
+    label.setAttribute('aria-label', t('selection.textField'));
+    if (!a.text) label.textContent = '';
+  }
+  document.body.classList.add('text-editing');
+  label.focus({ preventScroll: true });
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  if (!selectAll) range.collapse(false);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  updateSelectionUI();
+  requestAnimationFrame(keepEditedVisible);
+}
+
+function stopEditing() {
+  if (!editing) return;
+  const id = editing;
+  editing = null;
+  document.body.classList.remove('text-editing');
+  el.stageInner.style.paddingBottom = '';
+  const a = findAnnot(id);
+  const node = annotNode(id);
+  if (node) {
+    const label = node.querySelector('.annot-label');
+    if (document.activeElement === label) label.blur();
+    node.classList.remove('editing');
+    label.removeAttribute('contenteditable');
+    for (const attr of ['role', 'aria-multiline', 'aria-label', 'aria-invalid']) label.removeAttribute(attr);
+  }
+  if (!a) return;
+  a.text = a.text.replace(/\n+$/, '');
+  if (node) layoutAnnot(node, a);
+  const bad = unsupportedChars(a.text);
+  if (bad.length) showError('error.unsupportedCharsInput', { chars: bad.join(' ') });
+}
+
+function onLabelInput(a, label) {
+  a.text = readLabel(label);
+  const node = annotNode(a.id);
+  clampAnnot(a);
+  layoutAnnot(node, a);
+  updateSelectionUI();
+  state.dirty = true;
+  requestAnimationFrame(keepEditedVisible);
+}
+
+function onLabelKey(e, a) {
+  e.stopPropagation(); // arrows and Delete edit the text, they do not move or remove the object
+  if (e.key === 'Escape' || (e.key === 'Enter' && (a.type === 'date' || e.ctrlKey || e.metaKey))) {
+    e.preventDefault();
+    const node = annotNode(a.id);
+    stopEditing();
+    node?.focus({ preventScroll: true });
   }
 }
 
-function validateTextInput(text) {
-  const bad = unsupportedChars(text);
-  el.annotText.classList.toggle('invalid', bad.length > 0);
-  el.annotText.setAttribute('aria-invalid', String(bad.length > 0));
-  return bad;
+/** Keep the caret (or the edited box) between the top of the stage and the formatting bar. */
+function keepEditedVisible() {
+  const node = editing && annotNode(editing);
+  if (!node) return;
+  const stageR = el.stage.getBoundingClientRect();
+  const barR = el.formatbar.getBoundingClientRect();
+  const bottom = Math.min(stageR.bottom, el.formatbar.hidden ? Infinity : barR.top) - 8;
+  const covered = Math.max(0, stageR.bottom - bottom);
+  el.stageInner.style.paddingBottom = covered > 8 ? `${covered + 8}px` : '';
+  let r = node.getBoundingClientRect();
+  const sel = getSelection();
+  if (sel.rangeCount && node.contains(sel.anchorNode)) {
+    const rects = sel.getRangeAt(0).getClientRects();
+    const caret = rects[rects.length - 1];
+    if (caret && caret.height) r = caret;
+  }
+  const top = stageR.top + 8;
+  if (r.bottom > bottom) el.stage.scrollTop += Math.min(r.bottom - bottom, Math.max(0, r.top - top));
+  else if (r.top < top) el.stage.scrollTop -= top - r.top;
+  if (r.right > stageR.right - 8) el.stage.scrollLeft += r.right - stageR.right + 8;
+  else if (r.left < stageR.left + 8) el.stage.scrollLeft -= stageR.left + 8 - r.left;
 }
+
+// Virtual keyboard: --kb is the height hidden at the bottom of the layout viewport, so the
+// formatting bar can sit right above the keyboard (iOS keeps fixed/grid content behind it).
+function updateKeyboardInset() {
+  const vv = window.visualViewport;
+  const inset = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+  document.documentElement.style.setProperty('--kb', `${inset}px`);
+  document.body.classList.toggle('keyboard-open', inset > 60);
+  if (editing) requestAnimationFrame(keepEditedVisible);
+}
+window.visualViewport?.addEventListener('resize', updateKeyboardInset);
+window.visualViewport?.addEventListener('scroll', updateKeyboardInset);
+document.addEventListener('pagerendered', () => { if (editing) requestAnimationFrame(keepEditedVisible); });
 
 let gesture = null;
 function startAnnotGesture(e, a, mode) {
   if (e.button !== 0 || !isEditing()) return;
+  // While typing, taps inside the text place the caret natively; the ring around it still drags.
+  if (editing === a.id && e.target.closest('.annot-label')) return;
   e.stopPropagation();
   e.preventDefault();
-  if (state.selected !== a.id) select(a.id);
+  const wasSelected = state.selected === a.id;
+  if (!wasSelected) select(a.id);
   const node = annotNode(a.id);
   node.setPointerCapture(e.pointerId);
-  gesture = { a, mode, node, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, x: a.x, y: a.y, w: a.w, h: a.h };
+  pendingEdit = null;
+  gesture = { a, mode, node, wasSelected, moved: false, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, x: a.x, y: a.y, w: a.w, h: a.h };
   node.addEventListener('pointermove', onAnnotMove);
   node.addEventListener('pointerup', endAnnotGesture);
   node.addEventListener('pointercancel', endAnnotGesture);
@@ -1020,6 +1185,8 @@ function startAnnotGesture(e, a, mode) {
 function onAnnotMove(e) {
   if (!gesture || e.pointerId !== gesture.pointerId) return;
   const g = gesture;
+  if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 6) return;
+  g.moved = true;
   const dx = (e.clientX - g.sx) / viewScale;
   const dy = (e.clientY - g.sy) / viewScale;
   const { size } = currentPage();
@@ -1038,25 +1205,27 @@ function onAnnotMove(e) {
   state.dirty = true;
 }
 
-function cancelAnnotGesture() {
-  if (!gesture) return;
+function detachGesture() {
   const { node } = gesture;
   node.removeEventListener('pointermove', onAnnotMove);
   node.removeEventListener('pointerup', endAnnotGesture);
   node.removeEventListener('pointercancel', endAnnotGesture);
   gesture = null;
+}
+
+function cancelAnnotGesture() {
+  if (gesture) detachGesture();
 }
 
 function endAnnotGesture(e) {
   if (!gesture || e.pointerId !== gesture.pointerId) return;
-  const { node } = gesture;
-  node.removeEventListener('pointermove', onAnnotMove);
-  node.removeEventListener('pointerup', endAnnotGesture);
-  node.removeEventListener('pointercancel', endAnnotGesture);
-  gesture = null;
+  const g = gesture;
+  detachGesture();
+  if (e.type === 'pointerup' && g.mode === 'move' && !g.moved && g.wasSelected && g.a.type !== 'image') pendingEdit = g.a.id;
 }
 
 function onAnnotKey(e, a) {
+  if (e.target !== e.currentTarget) return;
   const step = e.shiftKey ? 10 : 1;
   const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
   if (moves[e.key]) {
@@ -1069,7 +1238,7 @@ function onAnnotKey(e, a) {
   } else if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
     select(a.id);
-    if (a.type !== 'image') el.annotText.focus();
+    if (a.type !== 'image') startEditing(a);
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
     deleteSelected();
@@ -1079,22 +1248,78 @@ function onAnnotKey(e, a) {
 function deleteSelected() {
   const page = currentPage();
   if (!page || !state.selected) return;
-  page.annots = page.annots.filter((a) => a.id !== state.selected);
-  annotNode(state.selected)?.remove();
+  const id = state.selected;
+  if (editing === id) {
+    editing = null;
+    document.body.classList.remove('text-editing');
+    el.stageInner.style.paddingBottom = '';
+  }
+  page.annots = page.annots.filter((a) => a.id !== id);
+  annotNode(id)?.remove();
   state.dirty = true;
   select(null);
 }
 
-function changeFontSize(delta) {
+// --- Formatting: buttons never take the focus, so the keyboard stays open ----------------------
+const COLORS = [
+  { value: '#000000', key: 'color.black' },
+  { value: '#1d4ed8', key: 'color.blue' },
+  { value: '#b91c1c', key: 'color.red' },
+  { value: '#15803d', key: 'color.green' },
+];
+const ALIGNS = [
+  { value: 'left', key: 'align.left', icon: '#i-align-left' },
+  { value: 'center', key: 'align.center', icon: '#i-align-center' },
+  { value: 'right', key: 'align.right', icon: '#i-align-right' },
+];
+
+function applyFormat(change) {
   const a = findAnnot(state.selected);
   if (!a || a.type === 'image') return;
-  a.fontSize = Math.min(MAX_FONT, Math.max(MIN_FONT, a.fontSize + delta));
+  Object.assign(a, change(a));
   const node = annotNode(a.id);
   layoutAnnot(node, a);
   clampAnnot(a);
   layoutAnnot(node, a);
   updateSelectionUI();
   state.dirty = true;
+  const label = editorLabel();
+  if (label && document.activeElement !== label) label.focus({ preventScroll: true });
+  if (editing) requestAnimationFrame(keepEditedVisible);
+}
+
+function changeFontSize(delta) {
+  applyFormat((a) => ({ fontSize: Math.min(MAX_FONT, Math.max(MIN_FONT, a.fontSize + delta)) }));
+}
+
+function buildFormatMenus() {
+  const item = (entry, content, onPick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'menu-item';
+    b.setAttribute('role', 'menuitemradio');
+    b.dataset.value = entry.value;
+    const text = document.createElement('span');
+    text.textContent = t(entry.key);
+    b.append(content, text);
+    onPress(b, () => { onPick(entry.value); closeFormatMenus(); });
+    return b;
+  };
+  el.colorMenu.replaceChildren(...COLORS.map((c) => {
+    const sw = document.createElement('span');
+    sw.className = 'swatch';
+    sw.style.background = c.value;
+    return item(c, sw, (color) => applyFormat(() => ({ color })));
+  }));
+  el.alignMenu.replaceChildren(...ALIGNS.map((x) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', x.icon);
+    svg.append(use);
+    return item(x, svg, (align) => applyFormat(() => ({ align })));
+  }));
+  updateSelectionUI();
 }
 
 // ---------------------------------------------------------------------------
@@ -1155,7 +1380,14 @@ async function exportPdf() {
   busy('busy.saving');
   try {
     const out = await PDFDocument.create();
-    const font = await out.embedFont(StandardFonts.Helvetica);
+    const fonts = new Map();
+    const fontFor = async (a) => {
+      const name = a.bold
+        ? (a.italic ? StandardFonts.HelveticaBoldOblique : StandardFonts.HelveticaBold)
+        : (a.italic ? StandardFonts.HelveticaOblique : StandardFonts.Helvetica);
+      if (!fonts.has(name)) fonts.set(name, await out.embedFont(name));
+      return fonts.get(name);
+    };
     const embedded = new Map();
     // Copy each source's pages once (shared resources stay shared), then add them in display order.
     const copied = new Map();
@@ -1186,8 +1418,18 @@ async function exportPdf() {
           const at = visualToPdf(a.x, a.y + a.h, rotation, box);
           p.drawImage(image, { x: at.x, y: at.y, width: a.w, height: a.h, rotate: degrees(rotation) });
         } else {
-          const at = visualToPdf(a.x, a.y + a.fontSize * baselineRatio, rotation, box);
-          p.drawText(a.text, { x: at.x, y: at.y, size: a.fontSize, font, color: rgb(0, 0, 0), rotate: degrees(rotation) });
+          // Same layout as on screen: line height 1.2, lines aligned inside the widest one.
+          const font = await fontFor(a);
+          const lines = a.text.split('\n');
+          const widths = lines.map((line) => font.widthOfTextAtSize(line, a.fontSize));
+          const block = Math.max(...widths);
+          const shift = { left: 0, center: 0.5, right: 1 }[a.align] ?? 0;
+          const color = hexColor(a.color);
+          lines.forEach((line, i) => {
+            if (!line) return;
+            const at = visualToPdf(a.x + (block - widths[i]) * shift, a.y + a.fontSize * (baselineRatio + 1.2 * i), rotation, box);
+            p.drawText(line, { x: at.x, y: at.y, size: a.fontSize, font, color, rotate: degrees(rotation) });
+          });
         }
       }
     }
@@ -1202,6 +1444,11 @@ async function exportPdf() {
   } finally {
     busy(null);
   }
+}
+
+function hexColor(hex = '#000000') {
+  const n = parseInt(hex.slice(1), 16) || 0;
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 }
 
 async function deliver(bytes, name) {
@@ -1501,30 +1748,16 @@ el.btnSign.addEventListener('click', () => openSignatureDialog().catch(reportErr
 el.btnDeletePage.addEventListener('click', () => deleteCurrentPage().catch(reportError));
 el.btnMoveLeft.addEventListener('click', () => { movePage(state.current, state.current - 1); renderCurrent(); });
 el.btnMoveRight.addEventListener('click', () => { movePage(state.current, state.current + 1); renderCurrent(); });
-el.btnSizeDown.addEventListener('click', () => changeFontSize(-2));
-el.btnSizeUp.addEventListener('click', () => changeFontSize(2));
-el.btnAnnotDelete.addEventListener('click', deleteSelected);
-el.btnAnnotDone.addEventListener('click', () => select(null));
-el.annotText.addEventListener('input', () => {
-  const a = findAnnot(state.selected);
-  if (!a || a.type === 'image') return;
-  a.text = el.annotText.value;
-  validateTextInput(a.text);
-  const node = annotNode(a.id);
-  layoutAnnot(node, a);
-  clampAnnot(a);
-  layoutAnnot(node, a);
-  state.dirty = true;
-});
-el.annotText.addEventListener('change', () => {
-  const bad = validateTextInput(el.annotText.value);
-  if (bad.length) showError('error.unsupportedCharsInput', { chars: bad.join(' ') });
-});
-el.annotText.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); select(null); } });
+onPress(el.btnSizeDown, () => changeFontSize(-2));
+onPress(el.btnSizeUp, () => changeFontSize(2));
+onPress(el.btnBold, () => applyFormat((a) => ({ bold: !a.bold })));
+onPress(el.btnItalic, () => applyFormat((a) => ({ italic: !a.italic })));
+onPress(el.btnAnnotDelete, deleteSelected);
+onPress(el.btnAnnotDone, () => select(null));
 el.stage.addEventListener('pointerdown', (e) => { if (!e.target.closest('.annot')) select(null); });
 
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, select, textarea, dialog')) return;
+  if (e.target.closest('input, select, textarea, dialog, [contenteditable]')) return;
   if (state.selected) {
     if (e.key === 'Escape') select(null);
     return;
@@ -1627,6 +1860,7 @@ function onPress(button, fn) {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
     if (button.disabled) return;
     e.preventDefault();
+    swallowGhostClick(e.clientX, e.clientY);
     fn(e);
   });
   button.addEventListener('pointercancel', () => { pressed = false; });
@@ -1636,7 +1870,25 @@ function onPress(button, fn) {
   });
 }
 
+/**
+ * The browser still sends a click after pointerup. When the action hid the pressed control (a menu
+ * item), that click would land on whatever lies underneath (a thumbnail, the page): swallow it.
+ */
+function swallowGhostClick(x, y) {
+  const stop = (e) => {
+    if (Math.hypot(e.clientX - x, e.clientY - y) > 24) return; // a real tap elsewhere
+    e.preventDefault();
+    e.stopPropagation();
+    document.removeEventListener('click', stop, { capture: true });
+  };
+  document.addEventListener('click', stop, { capture: true });
+  setTimeout(() => document.removeEventListener('click', stop, { capture: true }), 400);
+}
+
 const closeZoomMenu = setupMenu(el.btnZoom, el.zoomMenu);
+const formatMenus = [setupMenu(el.btnColor, el.colorMenu), setupMenu(el.btnAlign, el.alignMenu)];
+function closeFormatMenus() { for (const close of formatMenus) close(); }
+buildFormatMenus();
 onPress(el.btnZoomIn, () => zoomBy(ZOOM_STEP));
 onPress(el.btnZoomOut, () => zoomBy(1 / ZOOM_STEP));
 onPress(el.btnZoomWidth, () => { setZoom({ mode: 'width' }); closeZoomMenu(); });
@@ -1678,6 +1930,7 @@ el.langSelect.addEventListener('change', async () => {
 document.addEventListener('langchange', () => {
   el.langSelect.value = getLanguage();
   applyPanels();
+  buildFormatMenus();
   el.btnMode.setAttribute('aria-label', t(isEditing() ? 'mode.read.aria' : 'mode.edit.aria'));
   if (state.pages.length) {
     updatePager();

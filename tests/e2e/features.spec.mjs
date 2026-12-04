@@ -1,6 +1,5 @@
 import {
-  test, expect, openPdf, addPdfs, thumbOrder, touchDrag, center, save, inspectPdf, annotBox, fixture, sha256, todayIn,
-} from './helpers.mjs';
+  test, expect, openPdf, addPdfs, thumbOrder, touchDrag, center, save, inspectPdf, annotBox, fixture, sha256, todayIn, typeText } from './helpers.mjs';
 import { MULTI } from '../fixtures/make-fixtures.mjs';
 
 const ACCENTS = 'Été à Köln: Größe ç è ä ö ü ß';
@@ -127,11 +126,12 @@ test('6. free text with accents on every rotation/crop box, font size, drag; exa
     await page.locator('#thumbs .thumb-btn').nth(i).click();
     await expect(page.locator('#page-indicator')).toHaveText(`${i + 1} / 4`);
     await page.click('#btn-text');
-    await page.fill('#annot-text', `${ACCENTS} ${i + 1}`);
+    await typeText(page, `${ACCENTS} ${i + 1}`);
     await page.click('#btn-size-up');
     await page.click('#btn-size-up'); // 18 pt
     await expect(page.locator('#size-value')).toHaveText('18 pt');
-    const ann = page.locator('.annot.selected');
+    await page.click('#btn-annot-done'); // stop typing; dragging the text selects it again
+    const ann = page.locator('.annot-text').last();
     const c = await center(ann);
     await touchDrag(page, c, { x: c.x - 40, y: c.y - 60 });
     const box = await annotBox(page, '.annot.selected', MULTI[i].visual.w);
@@ -158,8 +158,8 @@ test('6. free text with accents on every rotation/crop box, font size, drag; exa
 test('6b. characters Helvetica cannot encode are flagged and block the export', async ({ app: { page } }) => {
   await openPdf(page, 'multi.pdf');
   await page.click('#btn-text');
-  await page.fill('#annot-text', 'Łódź');
-  await expect(page.locator('#annot-text')).toHaveAttribute('aria-invalid', 'true');
+  await typeText(page, 'Łódź');
+  await expect(page.locator('.annot.editing .annot-label')).toHaveAttribute('aria-invalid', 'true');
   await page.click('#btn-annot-done');
   await page.click('#btn-save');
   await expect(page.locator('#toast')).toContainText('Unsupported characters on page 1');

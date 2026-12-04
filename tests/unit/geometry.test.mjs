@@ -48,4 +48,6 @@ test('normalizeRotation', () => {
 test('WinAnsi check accepts French/German accents and ß, rejects others', () => {
   assert.deepEqual(unsupportedChars('Été à Köln: Größe ç è ä ö ü ß É À Ç Ä Ö Ü € « » “ ” – —'), []);
   assert.deepEqual(unsupportedChars('Łódź ✓ 你'), ['Ł', 'ź', '✓', '你']); // ó is Latin-1, so accepted
+  assert.deepEqual(unsupportedChars('Zeile 1\nZeile 2'), []); // line breaks are allowed
+  assert.deepEqual(unsupportedChars('a\tb'), ['\t']);
 });

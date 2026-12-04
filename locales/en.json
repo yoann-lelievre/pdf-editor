@@ -114,5 +114,16 @@
   "panel.toolsShow": "Tools",
   "panel.toolsHide": "Collapse the toolbar",
   "fullscreen.enter": "Full screen",
-  "fullscreen.exit": "Exit full screen"
+  "fullscreen.exit": "Exit full screen",
+  "format.bold": "Bold",
+  "format.italic": "Italic",
+  "format.color": "Text colour",
+  "format.align": "Alignment",
+  "color.black": "Black",
+  "color.blue": "Blue",
+  "color.red": "Red",
+  "color.green": "Green",
+  "align.left": "Align left",
+  "align.center": "Centre",
+  "align.right": "Align right"
 }

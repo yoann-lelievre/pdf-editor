@@ -188,6 +188,12 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 }
 .annot-text-measure { position: absolute; left: -9999px; top: 0; font-size: 100px; visibility: hidden; }
 .annot.selected { outline: 2px dashed var(--primary); outline-offset: 2px; }
+.annot-label { display: inline-block; vertical-align: top; }
+.annot.editing { z-index: 1; cursor: move; }
+.annot.editing::after { z-index: -1; } /* the ring around the text still drags it */
+.annot.editing .annot-label { cursor: text; touch-action: auto; }
+.annot.editing .annot-label { min-width: .5em; outline: none; caret-color: var(--primary); -webkit-user-select: text; user-select: text; }
+.annot.editing.selected { outline-style: solid; }
 .annot.invalid { outline: 2px solid var(--danger); }
 .annot-image img { display: block; width: 100%; height: 100%; pointer-events: none; }
 .resize-handle {
@@ -257,15 +263,23 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
   hyphens: auto; overflow-wrap: anywhere;
 }
 .tool span { max-width: 100%; }
-.selbar { align-items: center; gap: 8px; }
-.annot-input {
-  flex: 1; min-width: 0; min-height: var(--tap);
-  padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg);
-  font-size: 16px; /* prevents iOS zoom on focus */
+/* Formatting bar: replaces the toolbar while an object is selected and rides above the virtual
+   keyboard (--kb, from visualViewport). Its buttons never take the focus (see onPress). */
+.formatbar {
+  position: relative; z-index: 35;
+  align-items: center; justify-content: center; gap: 2px; flex-wrap: wrap;
+  overflow: visible;
+  transform: translateY(calc(-1 * var(--kb, 0px)));
 }
-.annot-input.invalid { border-color: var(--danger); outline: 2px solid var(--danger); }
-.size-group { display: flex; align-items: center; gap: 4px; flex: none; }
-.size-value { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; font-size: .9rem; }
+body.keyboard-open .formatbar { padding-bottom: 6px; box-shadow: 0 -4px 12px rgba(0,0,0,.15); }
+.fmt-group { display: flex; align-items: center; gap: 2px; }
+.formatbar .icon-btn { border-color: transparent; background: transparent; }
+.formatbar .icon-btn.primary { background: var(--primary); }
+.formatbar .icon-btn[aria-pressed="true"] { background: var(--bg); border-color: var(--primary); color: var(--primary); }
+.size-value { min-width: 2.6em; text-align: center; font-variant-numeric: tabular-nums; font-size: .85rem; white-space: nowrap; }
+.swatch { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border); flex: none; }
+.menu.up { top: auto; bottom: calc(100% + 6px); min-width: 11rem; }
+body.has-selection .panel-handle { display: none !important; }
 
 /* Dialogs ---------------------------------------------------------------- */
 .dialog {
@@ -400,7 +414,7 @@ body[data-mode="read"] .annot.selected { outline: 0; }
 body.thumbs-collapsed .thumbs-wrap { display: none; }
 body.thumbs-collapsed #btn-thumbs, #btn-thumbs[aria-expanded="true"] { color: var(--primary); }
 body.thumbs-collapsed #btn-thumbs { color: inherit; }
-body[data-mode="edit"].tools-collapsed .toolbar:not(.selbar) { display: none; }
+body[data-mode="edit"].tools-collapsed .toolbar:not(.formatbar) { display: none; }
 body[data-mode="edit"].tools-collapsed .panel-handle { display: flex; }
 @media (min-width: 700px) {
   body.thumbs-collapsed .editor { grid-template-columns: 0 1fr; }

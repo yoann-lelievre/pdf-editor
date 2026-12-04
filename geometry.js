@@ -31,6 +31,7 @@ const WIN_ANSI_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—�
 export function unsupportedChars(text = '') {
   const bad = new Set();
   for (const ch of text) {
+    if (ch === '\n') continue; // line breaks split the text into lines, never drawn as glyphs
     const c = ch.codePointAt(0);
     const ok = (c >= 0x20 && c <= 0x7e) || (c >= 0xa0 && c <= 0xff) || WIN_ANSI_EXTRA.includes(ch);
     if (!ok) bad.add(ch);

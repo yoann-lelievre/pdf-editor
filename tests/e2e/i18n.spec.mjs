@@ -1,5 +1,5 @@
 import { test as base } from '@playwright/test';
-import { test, expect, openPdf } from './helpers.mjs';
+import { test, expect, openPdf, typeText } from './helpers.mjs';
 
 for (const [locale, expected] of [['de-DE', 'de'], ['fr-CA', 'fr'], ['en-GB', 'en'], ['es-ES', 'en'], ['ja-JP', 'en']]) {
   test.describe(`detection ${locale}`, () => {
@@ -15,7 +15,7 @@ for (const [locale, expected] of [['de-DE', 'de'], ['fr-CA', 'fr'], ['en-GB', 'e
 test('11b. switching language is immediate, keeps the open document, persists', async ({ app: { page } }) => {
   await openPdf(page, 'multi.pdf');
   await page.click('#btn-text');
-  await page.fill('#annot-text', 'Bonjour');
+  await typeText(page, 'Bonjour');
   await page.click('#btn-annot-done');
   await page.locator('#thumbs .thumb-btn').nth(2).click();
   const navigations = [];

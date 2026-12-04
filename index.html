@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="" data-i18n-content="app.description">
@@ -43,6 +43,11 @@
     <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-exit-fullscreen" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-italic" viewBox="0 0 24 24"><path d="M10 4h8M6 20h8M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-align-center" viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-align-right" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   </svg>
 
   <header class="topbar">
@@ -129,15 +134,24 @@
       <div class="panel-handle" id="tools-handle">
         <button type="button" class="handle-btn" id="btn-tools-expand" aria-controls="toolbar" aria-expanded="false"><svg aria-hidden="true"><use href="#i-up"/></svg><span data-i18n="panel.toolsShow"></span></button>
       </div>
-      <div class="toolbar selbar" id="selbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
-        <input type="text" id="annot-text" class="annot-input" autocomplete="off" spellcheck="false" data-i18n-aria="selection.textField">
-        <div class="size-group" id="size-group">
+      <div class="toolbar formatbar" id="formatbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
+        <div class="fmt-group fmt-text" id="fmt-text">
           <button type="button" class="icon-btn" id="btn-size-down" data-i18n-aria="selection.smaller"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
           <span id="size-value" class="size-value"></span>
           <button type="button" class="icon-btn" id="btn-size-up" data-i18n-aria="selection.larger"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+          <button type="button" class="icon-btn fmt-toggle" id="btn-bold" aria-pressed="false" data-i18n-aria="format.bold" data-i18n-title="format.bold"><svg aria-hidden="true"><use href="#i-bold"/></svg></button>
+          <button type="button" class="icon-btn fmt-toggle" id="btn-italic" aria-pressed="false" data-i18n-aria="format.italic" data-i18n-title="format.italic"><svg aria-hidden="true"><use href="#i-italic"/></svg></button>
+          <div class="menu-anchor">
+            <button type="button" class="icon-btn" id="btn-color" aria-controls="color-menu" data-i18n-aria="format.color" data-i18n-title="format.color"><span class="swatch" id="color-swatch"></span></button>
+            <div class="menu up" id="color-menu" role="menu" hidden></div>
+          </div>
+          <div class="menu-anchor">
+            <button type="button" class="icon-btn" id="btn-align" aria-controls="align-menu" data-i18n-aria="format.align" data-i18n-title="format.align"><svg aria-hidden="true"><use href="#i-align-left" id="align-icon"/></svg></button>
+            <div class="menu up" id="align-menu" role="menu" hidden></div>
+          </div>
         </div>
         <button type="button" class="icon-btn danger" id="btn-annot-delete" data-i18n-aria="selection.delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
-        <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
       </div>
     </section>
   </main>
