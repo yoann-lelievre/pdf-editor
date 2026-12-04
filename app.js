@@ -1,0 +1,1399 @@
+// PDF editor — runs fully in the browser. No network access besides the app's own static files.
+import * as pdfjsLib from './vendor/pdfjs/pdf.min.mjs';
+import { PDFDocument, StandardFonts, degrees, rgb } from './vendor/pdf-lib/pdf-lib.esm.min.js';
+import { visualToPdf, normalizeRotation, unsupportedChars } from './geometry.js';
+import { t, detectLanguage, setLanguage, getLanguage, formatDate, applyTranslations } from './i18n.js';
+
+const abs = (p) => new URL(p, document.baseURI).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = abs('vendor/pdfjs/pdf.worker.min.mjs');
+
+const PDFJS_OPTIONS = {
+  isEvalSupported: false,
+  enableXfa: false,
+  cMapUrl: abs('vendor/pdfjs/cmaps/'),
+  cMapPacked: true,
+  standardFontDataUrl: abs('vendor/pdfjs/standard_fonts/'),
+  wasmUrl: abs('vendor/pdfjs/wasm/'),
+  iccUrl: abs('vendor/pdfjs/iccs/'),
+  stopAtErrors: false,
+};
+
+const MAX_CANVAS_PIXELS = 4096 * 4096; // stays under the iOS Safari canvas limit
+const THUMB_CSS_WIDTH = 96;
+const MIN_FONT = 6;
+const MAX_FONT = 96;
+const DEFAULT_FONT = 14;
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+/**
+ * sources: id -> { id, name, bytes (private copy, never written), pdf (pdf.js proxy) }
+ * pages:   ordered list -> { id, srcId, srcIndex, size: {w,h} | null (visual pt), annots: [] }
+ * annot:   { id, type: 'text'|'date'|'image', x, y (visual pt from top-left of the crop box),
+ *            fontSize, text } | { id, type:'image', x, y, w, h, imageId }
+ * images:  id -> { bytes (PNG), width, height, url }
+ */
+const state = {
+  sources: new Map(),
+  pages: [],
+  current: 0,
+  baseName: 'document',
+  images: new Map(),
+  selected: null,
+  dirty: false,
+};
+let seq = 0;
+const uid = (p) => `${p}${++seq}`;
+let baselineRatio = 0.8; // measured at startup for the actual sans-serif font
+
+const $ = (id) => document.getElementById(id);
+const el = {};
+for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-layer', 'stage', 'page-indicator',
+  'btn-open', 'btn-add', 'btn-save', 'btn-open-empty', 'file-open', 'file-add', 'lang-select',
+  'btn-prev', 'btn-next', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
+  'toolbar', 'selbar', 'annot-text', 'size-group', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
+  'btn-annot-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
+  'busy-text', 'toast', 'drop-overlay', 'dlg-sign', 'tab-draw', 'tab-import', 'panel-draw', 'panel-import',
+  'sign-pad', 'btn-sign-clear', 'btn-sign-pick', 'file-sign', 'sign-import-preview', 'sign-remember', 'saved-sign',
+  'saved-sign-img', 'btn-sign-use-saved', 'btn-sign-forget', 'btn-sign-cancel', 'btn-sign-apply']) {
+  el[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = $(id);
+}
+
+// ---------------------------------------------------------------------------
+// UI helpers: toast, busy overlay, confirm dialog
+// ---------------------------------------------------------------------------
+let toastTimer;
+function toast(message, { error = false, action, onAction, duration = 4000 } = {}) {
+  clearTimeout(toastTimer);
+  el.toast.replaceChildren();
+  el.toast.classList.toggle('error', error);
+  el.toast.setAttribute('role', error ? 'alert' : 'status');
+  const span = document.createElement('span');
+  span.textContent = message;
+  el.toast.append(span);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.textContent = action;
+    b.addEventListener('click', () => { el.toast.hidden = true; onAction?.(); });
+    el.toast.append(b);
+  }
+  el.toast.hidden = false;
+  if (duration) toastTimer = setTimeout(() => { el.toast.hidden = true; }, duration);
+}
+const showError = (key, vars) => toast(t(key, vars), { error: true, duration: 6000 });
+
+function busy(key) {
+  el.busy.hidden = !key;
+  el.busyText.textContent = key ? t(key) : '';
+}
+
+function confirmDialog({ title, message, ok, cancel = t('common.cancel'), danger = false }) {
+  return new Promise((resolve) => {
+    el.confirmTitle.textContent = title;
+    el.confirmMessage.textContent = message;
+    el.confirmOk.textContent = ok;
+    el.confirmCancel.textContent = cancel;
+    el.confirmOk.classList.toggle('danger', danger);
+    const onClose = () => {
+      el.dlgConfirm.removeEventListener('close', onClose);
+      resolve(el.dlgConfirm.returnValue === 'ok');
+    };
+    el.dlgConfirm.returnValue = '';
+    el.dlgConfirm.addEventListener('close', onClose);
+    el.dlgConfirm.showModal();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Loading PDFs
+// ---------------------------------------------------------------------------
+async function readFileBytes(file) {
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+function isPdf(bytes) {
+  // "%PDF-" may be preceded by junk; PDF readers accept it within the first 1 KiB.
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
+  return head.includes('%PDF-');
+}
+
+async function loadSource(file) {
+  const bytes = await readFileBytes(file);
+  if (!isPdf(bytes)) throw new AppError('error.notPdf', { name: file.name });
+  let pdf;
+  try {
+    // pdf.js transfers the buffer to its worker: give it a copy, keep ours intact.
+    pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: bytes.slice() }).promise;
+  } catch (err) {
+    if (err?.name === 'PasswordException') throw new AppError('error.encrypted', { name: file.name });
+    throw new AppError('error.openFailed', { name: file.name }, err);
+  }
+  const src = { id: uid('s'), name: file.name, bytes, pdf };
+  state.sources.set(src.id, src);
+  const pages = [];
+  for (let i = 0; i < pdf.numPages; i++) {
+    pages.push({ id: uid('p'), srcId: src.id, srcIndex: i, size: null, annots: [] });
+  }
+  // Size of the first page is needed right away for placeholders.
+  pages[0].size = await pageSize(pages[0]);
+  return pages;
+}
+
+class AppError extends Error {
+  constructor(key, vars, cause) {
+    super(key);
+    this.key = key;
+    this.vars = vars;
+    this.cause = cause;
+  }
+}
+
+function reportError(err) {
+  console.error(err);
+  if (err instanceof AppError) showError(err.key, err.vars);
+  else showError('error.unexpected');
+}
+
+async function pageSize(page) {
+  if (page.size) return page.size;
+  const src = state.sources.get(page.srcId);
+  const p = await src.pdf.getPage(page.srcIndex + 1);
+  const vp = p.getViewport({ scale: 1 });
+  page.size = { w: vp.width, h: vp.height };
+  return page.size;
+}
+
+async function openFiles(files, { append }) {
+  const list = [...files].filter(Boolean);
+  if (!list.length) return;
+  if (!append && state.pages.length && state.dirty) {
+    const ok = await confirmDialog({
+      title: t('confirm.replace.title'),
+      message: t('confirm.replace.message'),
+      ok: t('confirm.replace.ok'),
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  busy('busy.opening');
+  try {
+    const newPages = [];
+    const loadedSources = [];
+    for (const file of list) {
+      const before = new Set(state.sources.keys());
+      try {
+        newPages.push(...(await loadSource(file)));
+        for (const k of state.sources.keys()) if (!before.has(k)) loadedSources.push(k);
+      } catch (err) {
+        reportError(err);
+      }
+    }
+    if (!newPages.length) return;
+    if (!append) {
+      // Drop previous document (keeping sources that were just loaded).
+      for (const [id, src] of state.sources) {
+        if (!loadedSources.includes(id)) { src.pdf.destroy(); state.sources.delete(id); }
+      }
+      state.images.clear();
+      state.pages = newPages;
+      state.current = 0;
+      state.baseName = list[0].name.replace(/\.pdf$/i, '') || 'document';
+      state.dirty = false;
+    } else {
+      const firstNew = state.pages.length;
+      state.pages.push(...newPages);
+      state.current = firstNew;
+      state.dirty = true;
+      toast(t('toast.added', { count: newPages.length }));
+    }
+    select(null);
+    showEditor();
+    rebuildThumbs();
+    await renderCurrent();
+  } finally {
+    busy(null);
+  }
+}
+
+function showEditor() {
+  const has = state.pages.length > 0;
+  el.empty.hidden = has;
+  el.editor.hidden = !has;
+  el.btnAdd.disabled = !has;
+  el.btnSave.disabled = !has;
+}
+
+// ---------------------------------------------------------------------------
+// Thumbnails: rendered lazily, released when far off-screen
+// ---------------------------------------------------------------------------
+const thumbEls = new Map(); // pageId -> li
+const thumbRenders = new Map(); // pageId -> { task, cancelled }
+let renderQueue = Promise.resolve();
+let visibleObserver;
+let releaseObserver;
+
+function setupObservers() {
+  const root = el.thumbs.parentElement;
+  visibleObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) queueThumb(e.target.dataset.pageId);
+  }, { root, rootMargin: '200px' });
+  releaseObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) if (!e.isIntersecting) releaseThumb(e.target.dataset.pageId);
+  }, { root, rootMargin: '1500px' });
+}
+
+function thumbLabel(index) {
+  return t('thumb.aria', { n: index + 1, total: state.pages.length });
+}
+
+function makeThumb(page) {
+  const li = document.createElement('li');
+  li.className = 'thumb';
+  li.dataset.pageId = page.id;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'thumb-btn';
+  const frame = document.createElement('span');
+  frame.className = 'thumb-frame';
+  const num = document.createElement('span');
+  num.className = 'thumb-num';
+  num.setAttribute('aria-hidden', 'true');
+  btn.append(frame, num);
+  li.append(btn);
+  btn.addEventListener('click', () => {
+    if (dragJustEnded) return;
+    goTo(state.pages.findIndex((p) => p.id === page.id));
+  });
+  li.addEventListener('pointerdown', onThumbPointerDown);
+  visibleObserver.observe(li);
+  releaseObserver.observe(li);
+  return li;
+}
+
+function updateThumbAspect(li, page) {
+  const size = page.size || state.pages[0]?.size || { w: 595, h: 842 };
+  li.querySelector('.thumb-frame').style.aspectRatio = `${size.w} / ${size.h}`;
+}
+
+function rebuildThumbs() {
+  const keep = new Set(state.pages.map((p) => p.id));
+  for (const [id, li] of thumbEls) {
+    if (!keep.has(id)) {
+      releaseThumb(id);
+      visibleObserver.unobserve(li);
+      releaseObserver.unobserve(li);
+      li.remove();
+      thumbEls.delete(id);
+    }
+  }
+  const frag = document.createDocumentFragment();
+  state.pages.forEach((page, i) => {
+    let li = thumbEls.get(page.id);
+    if (!li) { li = makeThumb(page); thumbEls.set(page.id, li); }
+    updateThumbAspect(li, page);
+    li.querySelector('.thumb-num').textContent = String(i + 1);
+    const btn = li.querySelector('.thumb-btn');
+    btn.setAttribute('aria-label', thumbLabel(i));
+    const cur = i === state.current;
+    li.classList.toggle('current', cur);
+    if (cur) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+    frag.append(li);
+  });
+  el.thumbs.append(frag); // moves existing nodes, keeping their canvases
+}
+
+function queueThumb(pageId) {
+  const li = thumbEls.get(pageId);
+  if (!li || li.querySelector('canvas') || thumbRenders.has(pageId)) return;
+  const job = { cancelled: false, task: null };
+  thumbRenders.set(pageId, job);
+  renderQueue = renderQueue.then(() => renderThumb(pageId, job)).catch(() => {});
+}
+
+async function renderThumb(pageId, job) {
+  if (job.cancelled) return;
+  const page = state.pages.find((p) => p.id === pageId);
+  const li = thumbEls.get(pageId);
+  if (!page || !li) { thumbRenders.delete(pageId); return; }
+  const src = state.sources.get(page.srcId);
+  try {
+    const p = await src.pdf.getPage(page.srcIndex + 1);
+    const base = p.getViewport({ scale: 1 });
+    if (!page.size) { page.size = { w: base.width, h: base.height }; updateThumbAspect(li, page); }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = (THUMB_CSS_WIDTH * dpr) / base.width;
+    const vp = p.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(vp.width);
+    canvas.height = Math.ceil(vp.height);
+    if (job.cancelled) return;
+    job.task = p.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp });
+    await job.task.promise;
+    if (job.cancelled) { canvas.width = canvas.height = 0; return; }
+    li.querySelector('.thumb-frame').replaceChildren(canvas);
+    p.cleanup();
+  } catch (err) {
+    if (err?.name !== 'RenderingCancelledException') console.warn(err);
+  } finally {
+    if (thumbRenders.get(pageId) === job) thumbRenders.delete(pageId);
+  }
+}
+
+function releaseThumb(pageId) {
+  const job = thumbRenders.get(pageId);
+  if (job) { job.cancelled = true; job.task?.cancel(); thumbRenders.delete(pageId); }
+  const li = thumbEls.get(pageId);
+  const canvas = li?.querySelector('canvas');
+  if (canvas) { canvas.width = canvas.height = 0; canvas.remove(); }
+}
+
+// ---------------------------------------------------------------------------
+// Thumbnail drag & drop reordering (Pointer Events: long-press for touch, move threshold for mouse)
+// ---------------------------------------------------------------------------
+let drag = null;
+let dragJustEnded = false;
+const LONG_PRESS_MS = 350;
+const MOVE_TOLERANCE = 8;
+
+function onThumbPointerDown(e) {
+  if (e.button !== 0 || drag) return;
+  const li = e.currentTarget;
+  drag = {
+    li, pointerId: e.pointerId, type: e.pointerType, startX: e.clientX, startY: e.clientY,
+    x: e.clientX, y: e.clientY, active: false, timer: null, ghost: null, target: -1,
+  };
+  if (e.pointerType !== 'mouse') {
+    drag.timer = setTimeout(() => startDrag(), LONG_PRESS_MS);
+  }
+  window.addEventListener('pointermove', onDragMove, { passive: false });
+  window.addEventListener('pointerup', onDragEnd);
+  window.addEventListener('pointercancel', onDragCancel);
+}
+
+// Blocks native scrolling once a touch drag is active (touchmove is cancelable before panning starts).
+window.addEventListener('touchmove', (e) => { if (drag?.active) e.preventDefault(); }, { passive: false });
+// Prevent the context menu / callout that a long-press opens on mobile.
+document.addEventListener('contextmenu', (e) => { if (e.target.closest?.('.thumb')) e.preventDefault(); });
+
+function startDrag() {
+  if (!drag || drag.active) return;
+  drag.active = true;
+  const li = drag.li;
+  const rect = li.getBoundingClientRect();
+  const ghost = li.cloneNode(true);
+  const srcCanvas = li.querySelector('canvas');
+  const ghostCanvas = ghost.querySelector('canvas');
+  if (srcCanvas && ghostCanvas) {
+    ghostCanvas.width = srcCanvas.width; ghostCanvas.height = srcCanvas.height;
+    ghostCanvas.getContext('2d').drawImage(srcCanvas, 0, 0);
+  }
+  ghost.classList.add('drag-ghost');
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  ghost.setAttribute('aria-hidden', 'true');
+  document.body.append(ghost);
+  drag.ghost = ghost;
+  drag.offX = drag.startX - rect.left;
+  drag.offY = drag.startY - rect.top;
+  li.classList.add('dragging');
+  document.body.classList.add('is-dragging');
+  try { li.setPointerCapture(drag.pointerId); } catch { /* pointer already gone */ }
+  navigator.vibrate?.(15);
+  positionGhost();
+}
+
+function positionGhost() {
+  drag.ghost.style.transform = `translate(${drag.x - drag.offX}px, ${drag.y - drag.offY}px)`;
+}
+
+function onDragMove(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  const moved = Math.hypot(drag.x - drag.startX, drag.y - drag.startY);
+  if (!drag.active) {
+    if (drag.type === 'mouse' && moved > MOVE_TOLERANCE) startDrag();
+    else if (drag.type !== 'mouse' && moved > MOVE_TOLERANCE) { cancelPending(); return; } // a scroll
+    if (!drag?.active) return;
+  }
+  e.preventDefault();
+  positionGhost();
+  updateDropTarget();
+  autoScroll();
+}
+
+function isVerticalStrip() {
+  const ol = el.thumbs;
+  return getComputedStyle(ol).flexDirection.startsWith('column');
+}
+
+function updateDropTarget() {
+  const vertical = isVerticalStrip();
+  const items = [...el.thumbs.children].filter((n) => n !== drag.li);
+  let target = items.length;
+  for (let i = 0; i < items.length; i++) {
+    const r = items[i].getBoundingClientRect();
+    const mid = vertical ? r.top + r.height / 2 : r.left + r.width / 2;
+    if ((vertical ? drag.y : drag.x) < mid) { target = i; break; }
+  }
+  drag.target = target;
+  for (const n of el.thumbs.children) n.classList.remove('drop-before', 'drop-after');
+  if (target < items.length) items[target].classList.add('drop-before');
+  else if (items.length) items[items.length - 1].classList.add('drop-after');
+}
+
+let scrollRaf = 0;
+function autoScroll() {
+  cancelAnimationFrame(scrollRaf);
+  if (!drag?.active) return;
+  const box = el.thumbs.parentElement;
+  const r = box.getBoundingClientRect();
+  const vertical = isVerticalStrip();
+  const pos = vertical ? drag.y : drag.x;
+  const start = vertical ? r.top : r.left;
+  const end = vertical ? r.bottom : r.right;
+  const zone = 48;
+  let delta = 0;
+  if (pos < start + zone) delta = -Math.ceil((start + zone - pos) / 4);
+  else if (pos > end - zone) delta = Math.ceil((pos - (end - zone)) / 4);
+  if (delta) {
+    if (vertical) box.scrollTop += delta; else box.scrollLeft += delta;
+    updateDropTarget();
+    scrollRaf = requestAnimationFrame(autoScroll);
+  }
+}
+
+function cancelPending() {
+  clearTimeout(drag?.timer);
+  cleanupDrag();
+}
+
+function cleanupDrag() {
+  window.removeEventListener('pointermove', onDragMove);
+  window.removeEventListener('pointerup', onDragEnd);
+  window.removeEventListener('pointercancel', onDragCancel);
+  cancelAnimationFrame(scrollRaf);
+  if (drag) {
+    clearTimeout(drag.timer);
+    drag.ghost?.remove();
+    drag.li.classList.remove('dragging');
+    for (const n of el.thumbs.children) n.classList.remove('drop-before', 'drop-after');
+  }
+  document.body.classList.remove('is-dragging');
+  drag = null;
+}
+
+function onDragEnd(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const d = drag;
+  if (d.active) {
+    dragJustEnded = true;
+    setTimeout(() => { dragJustEnded = false; }, 50);
+    const from = state.pages.findIndex((p) => p.id === d.li.dataset.pageId);
+    cleanupDrag();
+    if (d.target >= 0) movePage(from, d.target);
+  } else {
+    cleanupDrag();
+  }
+}
+
+function onDragCancel(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  cleanupDrag();
+}
+
+function movePage(from, to) {
+  if (from < 0 || to < 0 || to > state.pages.length - 1 || from === to) {
+    if (from === to) return;
+  }
+  const currentId = state.pages[state.current]?.id;
+  const [page] = state.pages.splice(from, 1);
+  state.pages.splice(Math.min(to, state.pages.length), 0, page);
+  state.current = Math.max(0, state.pages.findIndex((p) => p.id === currentId));
+  state.dirty = true;
+  rebuildThumbs();
+  updatePager();
+  const idx = state.pages.indexOf(page);
+  toast(t('toast.moved', { n: idx + 1 }));
+}
+
+// ---------------------------------------------------------------------------
+// Main page view
+// ---------------------------------------------------------------------------
+let mainTask = null;
+let viewScale = 1; // CSS px per PDF point
+let renderToken = 0;
+
+function updatePager() {
+  const n = state.pages.length;
+  el.pageIndicator.textContent = n ? t('page.indicator', { n: state.current + 1, total: n }) : '';
+  el.btnPrev.disabled = state.current <= 0;
+  el.btnNext.disabled = state.current >= n - 1;
+  el.btnMoveLeft.disabled = state.current <= 0;
+  el.btnMoveRight.disabled = state.current >= n - 1;
+  el.btnDeletePage.disabled = n === 0;
+  state.pages.forEach((p, i) => {
+    const li = thumbEls.get(p.id);
+    if (!li) return;
+    li.classList.toggle('current', i === state.current);
+    const btn = li.querySelector('.thumb-btn');
+    btn.setAttribute('aria-label', thumbLabel(i));
+    if (i === state.current) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+  });
+}
+
+async function goTo(index) {
+  if (index < 0 || index >= state.pages.length) return;
+  select(null);
+  state.current = index;
+  thumbEls.get(state.pages[index].id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  await renderCurrent();
+}
+
+async function renderCurrent() {
+  updatePager();
+  const page = state.pages[state.current];
+  if (!page) return;
+  const token = ++renderToken;
+  const src = state.sources.get(page.srcId);
+  const p = await src.pdf.getPage(page.srcIndex + 1);
+  if (token !== renderToken) return;
+  const base = p.getViewport({ scale: 1 });
+  page.size = { w: base.width, h: base.height };
+  const stage = el.stage.getBoundingClientRect();
+  const availW = Math.max(100, stage.width - 16);
+  const availH = Math.max(100, stage.height - 16);
+  viewScale = Math.min(availW / base.width, availH / base.height);
+  const cssW = Math.floor(base.width * viewScale);
+  const cssH = Math.floor(base.height * viewScale);
+  let dpr = Math.min(window.devicePixelRatio || 1, 3);
+  if (cssW * cssH * dpr * dpr > MAX_CANVAS_PIXELS) dpr = Math.sqrt(MAX_CANVAS_PIXELS / (cssW * cssH));
+  const vp = p.getViewport({ scale: viewScale * dpr });
+  mainTask?.cancel();
+  // Render off-screen, then swap: avoids flashing a blank page.
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(vp.width);
+  canvas.height = Math.floor(vp.height);
+  mainTask = p.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp });
+  try {
+    await mainTask.promise;
+  } catch (err) {
+    canvas.width = canvas.height = 0;
+    if (err?.name !== 'RenderingCancelledException') reportError(new AppError('error.render', {}, err));
+    return;
+  }
+  if (token !== renderToken) { canvas.width = canvas.height = 0; return; }
+  const old = el.pageCanvas;
+  canvas.id = 'page-canvas';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', t('page.canvasAria', { n: state.current + 1 }));
+  old.replaceWith(canvas);
+  old.width = old.height = 0; // free the previous bitmap
+  el.pageCanvas = canvas;
+  el.page.style.width = `${cssW}px`;
+  el.page.style.height = `${cssH}px`;
+  el.page.dataset.pageId = page.id;
+  p.cleanup();
+  renderAnnots();
+}
+
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (state.pages.length) renderCurrent(); }, 150);
+});
+
+// ---------------------------------------------------------------------------
+// Annotations (editable objects until export)
+// ---------------------------------------------------------------------------
+function currentPage() { return state.pages[state.current]; }
+
+function measureBaseline() {
+  const box = document.createElement('div');
+  box.className = 'annot-text-measure';
+  box.textContent = 'Hg';
+  const marker = document.createElement('span');
+  marker.style.cssText = 'display:inline-block;width:1px;height:0;vertical-align:baseline';
+  box.append(marker);
+  document.body.append(box);
+  const ratio = (marker.getBoundingClientRect().top - box.getBoundingClientRect().top) / 100;
+  box.remove();
+  if (ratio > 0.5 && ratio < 1.3) baselineRatio = ratio;
+}
+
+function renderAnnots() {
+  const page = currentPage();
+  const layer = el.annotLayer;
+  layer.replaceChildren();
+  if (!page) return;
+  for (const a of page.annots) layer.append(makeAnnotEl(a));
+  updateSelectionUI();
+}
+
+function makeAnnotEl(a) {
+  const node = document.createElement('div');
+  node.className = `annot annot-${a.type}`;
+  node.dataset.annotId = a.id;
+  node.tabIndex = 0;
+  node.setAttribute('role', 'button');
+  if (a.type === 'image') {
+    const img = document.createElement('img');
+    img.src = state.images.get(a.imageId).url;
+    img.alt = '';
+    img.draggable = false;
+    node.append(img);
+    const handle = document.createElement('span');
+    handle.className = 'resize-handle';
+    handle.setAttribute('aria-hidden', 'true');
+    handle.addEventListener('pointerdown', (e) => startAnnotGesture(e, a, 'resize'));
+    node.append(handle);
+  } else {
+    const span = document.createElement('span');
+    span.className = 'annot-label';
+    node.append(span);
+  }
+  node.addEventListener('pointerdown', (e) => startAnnotGesture(e, a, 'move'));
+  node.addEventListener('keydown', (e) => onAnnotKey(e, a));
+  layoutAnnot(node, a);
+  return node;
+}
+
+function annotAria(a) {
+  if (a.type === 'image') return t('annot.signatureAria');
+  return t(a.type === 'date' ? 'annot.dateAria' : 'annot.textAria', { text: a.text });
+}
+
+function layoutAnnot(node, a) {
+  node.style.left = `${a.x * viewScale}px`;
+  node.style.top = `${a.y * viewScale}px`;
+  if (a.type === 'image') {
+    node.style.width = `${a.w * viewScale}px`;
+    node.style.height = `${a.h * viewScale}px`;
+  } else {
+    node.style.fontSize = `${a.fontSize * viewScale}px`;
+    node.querySelector('.annot-label').textContent = a.text || ' ';
+  }
+  node.setAttribute('aria-label', annotAria(a));
+  node.classList.toggle('selected', state.selected === a.id);
+  node.classList.toggle('invalid', a.type !== 'image' && unsupportedChars(a.text).length > 0);
+}
+
+function annotNode(id) { return el.annotLayer.querySelector(`[data-annot-id="${id}"]`); }
+function findAnnot(id) { return currentPage()?.annots.find((a) => a.id === id); }
+
+function textBoxSize(a) {
+  const node = annotNode(a.id);
+  if (node) {
+    const r = node.getBoundingClientRect();
+    return { w: r.width / viewScale, h: r.height / viewScale };
+  }
+  return { w: a.text.length * a.fontSize * 0.55, h: a.fontSize * 1.2 };
+}
+
+function clampAnnot(a) {
+  const page = currentPage();
+  if (!page?.size) return;
+  const size = a.type === 'image' ? { w: a.w, h: a.h } : textBoxSize(a);
+  a.x = Math.min(Math.max(a.x, 0), Math.max(0, page.size.w - size.w));
+  a.y = Math.min(Math.max(a.y, 0), Math.max(0, page.size.h - size.h));
+}
+
+function addAnnot(a) {
+  const page = currentPage();
+  if (!page) return;
+  page.annots.push(a);
+  state.dirty = true;
+  const node = makeAnnotEl(a);
+  el.annotLayer.append(node);
+  clampAnnot(a);
+  layoutAnnot(node, a);
+  select(a.id);
+}
+
+function centerOf(w, h) {
+  const { size, annots } = currentPage();
+  // Cascade new items so they never land exactly on top of each other.
+  const shift = (annots.length % 8) * 18;
+  return {
+    x: Math.min(Math.max(0, (size.w - w) / 2 + shift), Math.max(0, size.w - w)),
+    y: Math.min(Math.max(0, (size.h - h) / 2 + shift), Math.max(0, size.h - h)),
+  };
+}
+
+function addText() {
+  const fontSize = DEFAULT_FONT;
+  const text = t('annot.defaultText');
+  const pos = centerOf(text.length * fontSize * 0.55, fontSize * 1.2);
+  addAnnot({ id: uid('a'), type: 'text', text, fontSize, ...pos });
+  el.annotText.focus();
+  el.annotText.select();
+}
+
+function addDate() {
+  const fontSize = DEFAULT_FONT;
+  const text = formatDate(new Date());
+  const pos = centerOf(text.length * fontSize * 0.55, fontSize * 1.2);
+  addAnnot({ id: uid('a'), type: 'date', text, fontSize, ...pos });
+  toast(t('toast.dateInserted', { date: text }));
+}
+
+function addImageAnnot(imageId) {
+  const img = state.images.get(imageId);
+  const { size } = currentPage();
+  const w = Math.min(size.w * 0.4, 220);
+  const h = (w * img.height) / img.width;
+  addAnnot({ id: uid('a'), type: 'image', imageId, w, h, ...centerOf(w, h) });
+}
+
+function select(id) {
+  state.selected = id;
+  for (const n of el.annotLayer.children) n.classList.toggle('selected', n.dataset.annotId === id);
+  updateSelectionUI();
+}
+
+function updateSelectionUI() {
+  const a = state.selected && findAnnot(state.selected);
+  if (!a) state.selected = null;
+  el.selbar.hidden = !a;
+  el.toolbar.hidden = !!a;
+  if (!a) return;
+  const isText = a.type !== 'image';
+  el.annotText.hidden = !isText;
+  el.sizeGroup.hidden = !isText;
+  if (isText) {
+    if (document.activeElement !== el.annotText) el.annotText.value = a.text;
+    el.sizeValue.textContent = t('selection.size', { size: Math.round(a.fontSize) });
+    validateTextInput(a.text);
+  }
+}
+
+function validateTextInput(text) {
+  const bad = unsupportedChars(text);
+  el.annotText.classList.toggle('invalid', bad.length > 0);
+  el.annotText.setAttribute('aria-invalid', String(bad.length > 0));
+  return bad;
+}
+
+let gesture = null;
+function startAnnotGesture(e, a, mode) {
+  if (e.button !== 0) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (state.selected !== a.id) select(a.id);
+  const node = annotNode(a.id);
+  node.setPointerCapture(e.pointerId);
+  gesture = { a, mode, node, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, x: a.x, y: a.y, w: a.w, h: a.h };
+  node.addEventListener('pointermove', onAnnotMove);
+  node.addEventListener('pointerup', endAnnotGesture);
+  node.addEventListener('pointercancel', endAnnotGesture);
+}
+
+function onAnnotMove(e) {
+  if (!gesture || e.pointerId !== gesture.pointerId) return;
+  const g = gesture;
+  const dx = (e.clientX - g.sx) / viewScale;
+  const dy = (e.clientY - g.sy) / viewScale;
+  const { size } = currentPage();
+  if (g.mode === 'move') {
+    g.a.x = g.x + dx;
+    g.a.y = g.y + dy;
+  } else {
+    const ratio = g.h / g.w;
+    let w = Math.max(16, g.w + Math.max(dx, dy / ratio));
+    w = Math.min(w, size.w - g.a.x, (size.h - g.a.y) / ratio);
+    g.a.w = w;
+    g.a.h = w * ratio;
+  }
+  clampAnnot(g.a);
+  layoutAnnot(g.node, g.a);
+  state.dirty = true;
+}
+
+function endAnnotGesture(e) {
+  if (!gesture || e.pointerId !== gesture.pointerId) return;
+  const { node } = gesture;
+  node.removeEventListener('pointermove', onAnnotMove);
+  node.removeEventListener('pointerup', endAnnotGesture);
+  node.removeEventListener('pointercancel', endAnnotGesture);
+  gesture = null;
+}
+
+function onAnnotKey(e, a) {
+  const step = e.shiftKey ? 10 : 1;
+  const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  if (moves[e.key]) {
+    e.preventDefault();
+    a.x += moves[e.key][0];
+    a.y += moves[e.key][1];
+    clampAnnot(a);
+    layoutAnnot(e.currentTarget, a);
+    state.dirty = true;
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    select(a.id);
+    if (a.type !== 'image') el.annotText.focus();
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    deleteSelected();
+  }
+}
+
+function deleteSelected() {
+  const page = currentPage();
+  if (!page || !state.selected) return;
+  page.annots = page.annots.filter((a) => a.id !== state.selected);
+  annotNode(state.selected)?.remove();
+  state.dirty = true;
+  select(null);
+}
+
+function changeFontSize(delta) {
+  const a = findAnnot(state.selected);
+  if (!a || a.type === 'image') return;
+  a.fontSize = Math.min(MAX_FONT, Math.max(MIN_FONT, a.fontSize + delta));
+  const node = annotNode(a.id);
+  layoutAnnot(node, a);
+  clampAnnot(a);
+  layoutAnnot(node, a);
+  updateSelectionUI();
+  state.dirty = true;
+}
+
+// ---------------------------------------------------------------------------
+// Page operations
+// ---------------------------------------------------------------------------
+async function deleteCurrentPage() {
+  const n = state.current + 1;
+  const ok = await confirmDialog({
+    title: t('confirm.deletePage.title'),
+    message: t('confirm.deletePage.message', { n }),
+    ok: t('confirm.deletePage.ok'),
+    danger: true,
+  });
+  if (!ok) return;
+  state.pages.splice(state.current, 1);
+  state.dirty = true;
+  select(null);
+  if (!state.pages.length) {
+    rebuildThumbs();
+    resetDocument();
+    toast(t('toast.pageDeleted', { n }));
+    return;
+  }
+  state.current = Math.min(state.current, state.pages.length - 1);
+  rebuildThumbs();
+  await renderCurrent();
+  toast(t('toast.pageDeleted', { n }));
+}
+
+function resetDocument() {
+  for (const src of state.sources.values()) src.pdf.destroy();
+  state.sources.clear();
+  for (const img of state.images.values()) URL.revokeObjectURL(img.url);
+  state.images.clear();
+  state.pages = [];
+  state.current = 0;
+  state.dirty = false;
+  el.annotLayer.replaceChildren();
+  showEditor();
+}
+
+// ---------------------------------------------------------------------------
+// Export: new PDF assembled from untouched source bytes; annotations flattened here only
+// ---------------------------------------------------------------------------
+
+async function exportPdf() {
+  if (!state.pages.length) return;
+  for (const page of state.pages) {
+    for (const a of page.annots) {
+      if (a.type === 'image') continue;
+      const bad = unsupportedChars(a.text);
+      if (bad.length) {
+        showError('error.unsupportedChars', { chars: bad.join(' '), n: state.pages.indexOf(page) + 1 });
+        return;
+      }
+    }
+  }
+  busy('busy.saving');
+  try {
+    const out = await PDFDocument.create();
+    const font = await out.embedFont(StandardFonts.Helvetica);
+    const embedded = new Map();
+    // Copy each source's pages once (shared resources stay shared), then add them in display order.
+    const copied = new Map();
+    for (const src of state.sources.values()) {
+      const indices = state.pages.filter((p) => p.srcId === src.id).map((p) => p.srcIndex);
+      if (!indices.length) continue;
+      let doc;
+      try {
+        doc = await PDFDocument.load(src.bytes.slice(), { ignoreEncryption: true, updateMetadata: false });
+      } catch (err) {
+        throw new AppError('error.exportSource', { name: src.name }, err);
+      }
+      const pages = await out.copyPages(doc, indices);
+      indices.forEach((idx, i) => copied.set(`${src.id}:${idx}`, pages[i]));
+    }
+    for (const page of state.pages) {
+      const p = out.addPage(copied.get(`${page.srcId}:${page.srcIndex}`));
+      if (!page.annots.length) continue;
+      const rotation = normalizeRotation(p.getRotation().angle);
+      const box = p.getCropBox();
+      for (const a of page.annots) {
+        if (a.type === 'image') {
+          let image = embedded.get(a.imageId);
+          if (!image) {
+            image = await out.embedPng(state.images.get(a.imageId).bytes);
+            embedded.set(a.imageId, image);
+          }
+          const at = visualToPdf(a.x, a.y + a.h, rotation, box);
+          p.drawImage(image, { x: at.x, y: at.y, width: a.w, height: a.h, rotate: degrees(rotation) });
+        } else {
+          const at = visualToPdf(a.x, a.y + a.fontSize * baselineRatio, rotation, box);
+          p.drawText(a.text, { x: at.x, y: at.y, size: a.fontSize, font, color: rgb(0, 0, 0), rotate: degrees(rotation) });
+        }
+      }
+    }
+    out.setProducer('pdf-editor');
+    out.setModificationDate(new Date());
+    const bytes = await out.save();
+    const name = `${state.baseName}${t('file.suffix')}.pdf`;
+    await deliver(bytes, name);
+    state.dirty = false;
+  } catch (err) {
+    reportError(err instanceof AppError ? err : new AppError('error.exportFailed', {}, err));
+  } finally {
+    busy(null);
+  }
+}
+
+async function deliver(bytes, name) {
+  const file = new File([bytes], name, { type: 'application/pdf' });
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  if (coarse && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      toast(t('toast.shared', { name }));
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      console.warn('share failed, falling back to download', err);
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  toast(t('toast.saved', { name }));
+}
+
+// ---------------------------------------------------------------------------
+// Signature: draw or import, remembered in IndexedDB
+// ---------------------------------------------------------------------------
+const DB_NAME = 'pdf-editor';
+const STORE = 'kv';
+const SIGN_KEY = 'signature';
+
+function idb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbOp(mode, fn) {
+  const db = await idb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, mode);
+      const req = fn(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+const loadSavedSignature = () => idbOp('readonly', (s) => s.get(SIGN_KEY)).catch(() => null);
+const saveSignature = (rec) => idbOp('readwrite', (s) => s.put(rec, SIGN_KEY));
+const forgetSignature = () => idbOp('readwrite', (s) => s.delete(SIGN_KEY));
+
+const pad = { ctx: null, drawing: false, strokes: 0, last: null, dpr: 1 };
+let importedSignature = null; // { bytes, width, height }
+let savedSignature = null;
+let savedSignatureUrl = null;
+
+function setupPad() {
+  const c = el.signPad;
+  const r = c.getBoundingClientRect();
+  pad.dpr = Math.min(window.devicePixelRatio || 1, 3);
+  c.width = Math.max(1, Math.round(r.width * pad.dpr));
+  c.height = Math.max(1, Math.round(r.height * pad.dpr));
+  pad.ctx = c.getContext('2d');
+  pad.ctx.lineCap = 'round';
+  pad.ctx.lineJoin = 'round';
+  pad.ctx.strokeStyle = '#111';
+  pad.strokes = 0;
+}
+
+function padPoint(e) {
+  const r = el.signPad.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * pad.dpr, y: (e.clientY - r.top) * pad.dpr, p: e.pressure || 0.5 };
+}
+
+el.signPad.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  el.signPad.setPointerCapture(e.pointerId);
+  pad.drawing = true;
+  pad.last = padPoint(e);
+  pad.ctx.beginPath();
+  pad.ctx.fillStyle = '#111';
+  pad.ctx.arc(pad.last.x, pad.last.y, 1.2 * pad.dpr, 0, Math.PI * 2);
+  pad.ctx.fill();
+  pad.strokes++;
+});
+el.signPad.addEventListener('pointermove', (e) => {
+  if (!pad.drawing) return;
+  const events = e.getCoalescedEvents?.() || [e];
+  for (const ev of events) {
+    const pt = padPoint(ev);
+    const pressure = ev.pointerType === 'pen' ? pt.p : 0.5;
+    pad.ctx.lineWidth = (1.2 + pressure * 2.4) * pad.dpr;
+    pad.ctx.beginPath();
+    pad.ctx.moveTo(pad.last.x, pad.last.y);
+    const mx = (pad.last.x + pt.x) / 2;
+    const my = (pad.last.y + pt.y) / 2;
+    pad.ctx.quadraticCurveTo(pad.last.x, pad.last.y, mx, my);
+    pad.ctx.lineTo(pt.x, pt.y);
+    pad.ctx.stroke();
+    pad.last = pt;
+  }
+});
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+  el.signPad.addEventListener(type, () => { pad.drawing = false; });
+}
+
+/** Crop a canvas to its non-transparent pixels; returns a new canvas or null if empty. */
+function trimCanvas(src) {
+  const { width, height } = src;
+  const data = src.getContext('2d').getImageData(0, 0, width, height).data;
+  let x0 = width; let y0 = height; let x1 = -1; let y1 = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] > 8) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return null;
+  const m = 4;
+  x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m);
+  x1 = Math.min(width - 1, x1 + m); y1 = Math.min(height - 1, y1 + m);
+  const out = document.createElement('canvas');
+  out.width = x1 - x0 + 1;
+  out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(src, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return out;
+}
+
+async function canvasToPng(canvas) {
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** Decode a PNG/JPEG (EXIF orientation applied), downscale, re-encode as PNG (drops metadata). */
+async function normalizeImage(file) {
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  const png = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+  const jpg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  if (!png && !jpg) throw new AppError('error.imageType');
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file);
+  } catch (err) {
+    throw new AppError('error.imageDecode', {}, err);
+  }
+  const max = 1600;
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k));
+  c.height = Math.max(1, Math.round(bmp.height * k));
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  const bytes = await canvasToPng(c);
+  const out = { bytes, width: c.width, height: c.height };
+  c.width = c.height = 0;
+  return out;
+}
+
+function registerImage({ bytes, width, height }) {
+  const id = uid('img');
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+  state.images.set(id, { bytes, width, height, url });
+  return id;
+}
+
+function selectTab(which) {
+  const draw = which === 'draw';
+  el.tabDraw.setAttribute('aria-selected', String(draw));
+  el.tabImport.setAttribute('aria-selected', String(!draw));
+  el.panelDraw.hidden = !draw;
+  el.panelImport.hidden = draw;
+  if (draw) requestAnimationFrame(setupPad);
+}
+
+async function refreshSavedSignature() {
+  savedSignature = await loadSavedSignature();
+  if (savedSignatureUrl) URL.revokeObjectURL(savedSignatureUrl);
+  savedSignatureUrl = null;
+  el.savedSign.hidden = !savedSignature;
+  if (savedSignature) {
+    savedSignatureUrl = URL.createObjectURL(new Blob([savedSignature.bytes], { type: 'image/png' }));
+    el.savedSignImg.src = savedSignatureUrl;
+  } else {
+    el.savedSignImg.removeAttribute('src');
+  }
+}
+
+async function openSignatureDialog() {
+  importedSignature = null;
+  el.signImportPreview.replaceChildren();
+  el.dlgSign.showModal();
+  selectTab('draw');
+  await refreshSavedSignature();
+}
+
+async function applySignature() {
+  let sig = null;
+  if (!el.panelImport.hidden) {
+    sig = importedSignature;
+    if (!sig) { showError('error.noImage'); return; }
+  } else {
+    const trimmed = pad.strokes ? trimCanvas(el.signPad) : null;
+    if (!trimmed) { showError('error.emptySignature'); return; }
+    sig = { bytes: await canvasToPng(trimmed), width: trimmed.width, height: trimmed.height };
+  }
+  if (el.signRemember.checked) {
+    try {
+      await saveSignature({ bytes: sig.bytes, width: sig.width, height: sig.height, savedAt: Date.now() });
+    } catch (err) {
+      console.warn(err);
+      showError('error.signatureStore');
+    }
+  }
+  el.dlgSign.close();
+  addImageAnnot(registerImage(sig));
+}
+
+el.tabDraw.addEventListener('click', () => selectTab('draw'));
+el.tabImport.addEventListener('click', () => selectTab('import'));
+el.btnSignClear.addEventListener('click', setupPad);
+el.btnSignPick.addEventListener('click', () => el.fileSign.click());
+el.fileSign.addEventListener('change', async () => {
+  const file = el.fileSign.files[0];
+  el.fileSign.value = '';
+  if (!file) return;
+  try {
+    importedSignature = await normalizeImage(file);
+    const img = new Image();
+    img.alt = t('sign.previewAlt');
+    img.src = URL.createObjectURL(new Blob([importedSignature.bytes], { type: 'image/png' }));
+    el.signImportPreview.replaceChildren(img);
+  } catch (err) {
+    reportError(err);
+  }
+});
+el.btnSignCancel.addEventListener('click', () => el.dlgSign.close());
+el.btnSignApply.addEventListener('click', () => applySignature().catch(reportError));
+el.btnSignUseSaved.addEventListener('click', () => {
+  if (!savedSignature) return;
+  el.dlgSign.close();
+  addImageAnnot(registerImage({ ...savedSignature, bytes: new Uint8Array(savedSignature.bytes) }));
+});
+el.btnSignForget.addEventListener('click', async () => {
+  const ok = await confirmDialog({
+    title: t('confirm.forgetSignature.title'),
+    message: t('confirm.forgetSignature.message'),
+    ok: t('confirm.forgetSignature.ok'),
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await forgetSignature();
+    toast(t('toast.signatureForgotten'));
+  } catch (err) {
+    console.warn(err);
+    showError('error.signatureStore');
+  }
+  await refreshSavedSignature();
+});
+
+// ---------------------------------------------------------------------------
+// Wiring
+// ---------------------------------------------------------------------------
+el.btnOpen.addEventListener('click', () => el.fileOpen.click());
+el.btnOpenEmpty.addEventListener('click', () => el.fileOpen.click());
+el.btnAdd.addEventListener('click', () => el.fileAdd.click());
+el.fileOpen.addEventListener('change', () => {
+  const files = [...el.fileOpen.files];
+  el.fileOpen.value = '';
+  openFiles(files, { append: false }).catch(reportError);
+});
+el.fileAdd.addEventListener('change', () => {
+  const files = [...el.fileAdd.files];
+  el.fileAdd.value = '';
+  openFiles(files, { append: true }).catch(reportError);
+});
+el.btnSave.addEventListener('click', () => { select(null); exportPdf(); });
+el.btnPrev.addEventListener('click', () => goTo(state.current - 1));
+el.btnNext.addEventListener('click', () => goTo(state.current + 1));
+el.btnText.addEventListener('click', addText);
+el.btnDate.addEventListener('click', addDate);
+el.btnSign.addEventListener('click', () => openSignatureDialog().catch(reportError));
+el.btnDeletePage.addEventListener('click', () => deleteCurrentPage().catch(reportError));
+el.btnMoveLeft.addEventListener('click', () => { movePage(state.current, state.current - 1); renderCurrent(); });
+el.btnMoveRight.addEventListener('click', () => { movePage(state.current, state.current + 1); renderCurrent(); });
+el.btnSizeDown.addEventListener('click', () => changeFontSize(-2));
+el.btnSizeUp.addEventListener('click', () => changeFontSize(2));
+el.btnAnnotDelete.addEventListener('click', deleteSelected);
+el.btnAnnotDone.addEventListener('click', () => select(null));
+el.annotText.addEventListener('input', () => {
+  const a = findAnnot(state.selected);
+  if (!a || a.type === 'image') return;
+  a.text = el.annotText.value;
+  validateTextInput(a.text);
+  const node = annotNode(a.id);
+  layoutAnnot(node, a);
+  clampAnnot(a);
+  layoutAnnot(node, a);
+  state.dirty = true;
+});
+el.annotText.addEventListener('change', () => {
+  const bad = validateTextInput(el.annotText.value);
+  if (bad.length) showError('error.unsupportedCharsInput', { chars: bad.join(' ') });
+});
+el.annotText.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); select(null); } });
+el.stage.addEventListener('pointerdown', (e) => { if (!e.target.closest('.annot')) select(null); });
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, select, textarea, dialog')) return;
+  if (state.selected) {
+    if (e.key === 'Escape') select(null);
+    return;
+  }
+  if (!state.pages.length) return;
+  if (e.key === 'PageDown') { e.preventDefault(); goTo(state.current + 1); }
+  if (e.key === 'PageUp') { e.preventDefault(); goTo(state.current - 1); }
+});
+
+// Desktop drag & drop of files
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  el.dropOverlay.hidden = false;
+});
+window.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+window.addEventListener('dragleave', (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) el.dropOverlay.hidden = true;
+});
+window.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  el.dropOverlay.hidden = true;
+  const files = [...e.dataTransfer.files].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (!files.length) { showError('error.dropNoPdf'); return; }
+  openFiles(files, { append: state.pages.length > 0 }).catch(reportError);
+});
+
+window.addEventListener('beforeunload', (e) => {
+  if (state.dirty && state.pages.length) { e.preventDefault(); e.returnValue = ''; }
+});
+
+// Language
+el.langSelect.addEventListener('change', async () => {
+  await setLanguage(el.langSelect.value);
+});
+document.addEventListener('langchange', () => {
+  el.langSelect.value = getLanguage();
+  if (state.pages.length) {
+    updatePager();
+    for (const node of el.annotLayer.children) {
+      const a = findAnnot(node.dataset.annotId);
+      if (a) node.setAttribute('aria-label', annotAria(a));
+    }
+    el.pageCanvas.setAttribute('aria-label', t('page.canvasAria', { n: state.current + 1 }));
+    updateSelectionUI();
+  }
+});
+
+// Service worker: precaches the whole app; updates are applied only when the user agrees.
+function setupServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  // Reload only when the user accepted an update. The first install also fires
+  // controllerchange (clients.claim) and must not reload: it would drop the open document.
+  let updateAccepted = false;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!updateAccepted || reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  const offerUpdate = (worker) => {
+    toast(t('update.available'), {
+      action: t('update.reload'),
+      duration: 0,
+      onAction: async () => {
+        if (state.dirty && state.pages.length) {
+          const ok = await confirmDialog({
+            title: t('confirm.update.title'),
+            message: t('confirm.update.message'),
+            ok: t('update.reload'),
+          });
+          if (!ok) return;
+        }
+        updateAccepted = true;
+        worker.postMessage({ type: 'SKIP_WAITING' });
+      },
+    });
+  };
+  navigator.serviceWorker.register('service-worker.js', { scope: './' }).then((reg) => {
+    if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w?.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w);
+      });
+    });
+  }).catch((err) => console.warn('SW registration failed', err));
+}
+
+async function init() {
+  setupObservers();
+  await setLanguage(detectLanguage());
+  el.langSelect.value = getLanguage();
+  measureBaseline();
+  applyTranslations();
+  setupServiceWorker();
+  document.body.classList.add('ready');
+}
+
+init().catch((err) => {
+  console.error(err);
+  document.body.classList.add('ready');
+});

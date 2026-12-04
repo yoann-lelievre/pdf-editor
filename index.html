@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="" data-i18n-content="app.description">
+  <meta name="theme-color" content="#1d4ed8">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PDF" data-i18n-content="app.shortName">
+  <title>PDF</title>
+  <link rel="manifest" href="manifest.en.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" hidden>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16m-3 0h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-date" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M8 3v4m8-4v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-sign" viewBox="0 0 24 24"><path d="M3 17c3 0 4-9 6-9s0 9 3 9 3-4 5-4 2 3 4 3M3 21h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v6m4-6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <h1 class="brand" data-i18n="app.name">PDF</h1>
+    <div class="topbar-actions">
+      <button type="button" class="tb" id="btn-open" data-i18n-aria="action.open.aria">
+        <svg aria-hidden="true"><use href="#i-open"/></svg><span data-i18n="action.open"></span>
+      </button>
+      <button type="button" class="tb" id="btn-add" disabled data-i18n-aria="action.add.aria">
+        <svg aria-hidden="true"><use href="#i-add"/></svg><span data-i18n="action.add"></span>
+      </button>
+      <button type="button" class="tb primary" id="btn-save" disabled data-i18n-aria="action.save.aria">
+        <svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span>
+      </button>
+      <label class="lang">
+        <svg aria-hidden="true"><use href="#i-globe"/></svg>
+        <span class="visually-hidden" data-i18n="lang.label"></span>
+        <select id="lang-select">
+          <option value="de" data-i18n="lang.de"></option>
+          <option value="en" data-i18n="lang.en"></option>
+          <option value="fr" data-i18n="lang.fr"></option>
+        </select>
+      </label>
+    </div>
+    <input type="file" id="file-open" accept="application/pdf,.pdf" hidden>
+    <input type="file" id="file-add" accept="application/pdf,.pdf" multiple hidden>
+  </header>
+
+  <main id="main">
+    <section id="empty" class="empty">
+      <div class="dropzone" id="dropzone">
+        <p class="empty-title" data-i18n="empty.title"></p>
+        <p class="empty-hint" data-i18n="empty.hint"></p>
+        <button type="button" class="btn primary big" id="btn-open-empty" data-i18n="action.openPdf"></button>
+        <p class="empty-privacy" data-i18n="empty.privacy"></p>
+      </div>
+    </section>
+
+    <section id="editor" class="editor" hidden>
+      <nav class="thumbs-wrap" data-i18n-aria="thumbs.aria">
+        <ol id="thumbs" class="thumbs"></ol>
+      </nav>
+      <div class="viewer" id="viewer">
+        <div class="pager">
+          <button type="button" class="icon-btn" id="btn-prev" data-i18n-aria="page.prev"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+          <span id="page-indicator" class="page-indicator" aria-live="polite"></span>
+          <button type="button" class="icon-btn" id="btn-next" data-i18n-aria="page.next"><svg aria-hidden="true"><use href="#i-right"/></svg></button>
+        </div>
+        <div class="stage" id="stage">
+          <div class="page" id="page">
+            <canvas id="page-canvas"></canvas>
+            <div class="annot-layer" id="annot-layer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="toolbar" id="toolbar" role="toolbar" data-i18n-aria="toolbar.aria">
+        <button type="button" class="tool" id="btn-text"><svg aria-hidden="true"><use href="#i-text"/></svg><span data-i18n="tool.text"></span></button>
+        <button type="button" class="tool" id="btn-date"><svg aria-hidden="true"><use href="#i-date"/></svg><span data-i18n="tool.date"></span></button>
+        <button type="button" class="tool" id="btn-sign"><svg aria-hidden="true"><use href="#i-sign"/></svg><span data-i18n="tool.signature"></span></button>
+        <button type="button" class="tool" id="btn-move-left" data-i18n-aria="tool.moveLeft.aria"><svg aria-hidden="true"><use href="#i-left"/></svg><span data-i18n="tool.moveLeft"></span></button>
+        <button type="button" class="tool" id="btn-move-right" data-i18n-aria="tool.moveRight.aria"><svg aria-hidden="true"><use href="#i-right"/></svg><span data-i18n="tool.moveRight"></span></button>
+        <button type="button" class="tool danger" id="btn-delete-page"><svg aria-hidden="true"><use href="#i-trash"/></svg><span data-i18n="tool.deletePage"></span></button>
+      </div>
+      <div class="toolbar selbar" id="selbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
+        <input type="text" id="annot-text" class="annot-input" autocomplete="off" spellcheck="false" data-i18n-aria="selection.textField">
+        <div class="size-group" id="size-group">
+          <button type="button" class="icon-btn" id="btn-size-down" data-i18n-aria="selection.smaller"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+          <span id="size-value" class="size-value"></span>
+          <button type="button" class="icon-btn" id="btn-size-up" data-i18n-aria="selection.larger"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+        </div>
+        <button type="button" class="icon-btn danger" id="btn-annot-delete" data-i18n-aria="selection.delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
+        <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="dlg-confirm" class="dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn" id="confirm-cancel"></button>
+        <button type="submit" value="ok" class="btn primary" id="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-sign" class="dialog sign-dialog" aria-labelledby="sign-title">
+    <h2 id="sign-title" data-i18n="sign.title"></h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-draw" aria-selected="true" aria-controls="panel-draw" data-i18n="sign.tabDraw"></button>
+      <button type="button" role="tab" id="tab-import" aria-selected="false" aria-controls="panel-import" data-i18n="sign.tabImport"></button>
+    </div>
+    <div id="panel-draw" role="tabpanel" aria-labelledby="tab-draw">
+      <p class="hint" data-i18n="sign.drawHint"></p>
+      <canvas id="sign-pad" class="sign-pad" data-i18n-aria="sign.padAria"></canvas>
+      <button type="button" class="btn" id="btn-sign-clear" data-i18n="sign.clear"></button>
+    </div>
+    <div id="panel-import" role="tabpanel" aria-labelledby="tab-import" hidden>
+      <p class="hint" data-i18n="sign.importHint"></p>
+      <button type="button" class="btn" id="btn-sign-pick" data-i18n="sign.pickImage"></button>
+      <input type="file" id="file-sign" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
+      <div class="sign-preview" id="sign-import-preview"></div>
+    </div>
+    <label class="check">
+      <input type="checkbox" id="sign-remember" checked>
+      <span data-i18n="sign.remember"></span>
+    </label>
+    <div class="saved-sign" id="saved-sign" hidden>
+      <p class="hint" data-i18n="sign.savedLabel"></p>
+      <img id="saved-sign-img" alt="" data-i18n-alt="sign.savedAlt">
+      <div class="dialog-actions wrap">
+        <button type="button" class="btn" id="btn-sign-use-saved" data-i18n="sign.useSaved"></button>
+        <button type="button" class="btn danger" id="btn-sign-forget" data-i18n="sign.forget"></button>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="btn-sign-cancel" data-i18n="common.cancel"></button>
+      <button type="button" class="btn primary" id="btn-sign-apply" data-i18n="sign.place"></button>
+    </div>
+  </dialog>
+
+  <div id="busy" class="busy" hidden>
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="busy-text" role="status"></p>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><p data-i18n="drop.overlay"></p></div>
+  <noscript><p>JavaScript is required. / JavaScript wird benötigt. / JavaScript est requis.</p></noscript>
+</body>
+</html>
