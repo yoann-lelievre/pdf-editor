@@ -4,7 +4,7 @@
 const CACHE_VERSION = 1;
 
 // <precache>
-const REVISION = '46ebb2ca4376';
+const REVISION = 'fd5cfc36e3fe';
 const PRECACHE = [
   './',
   'index.html',
@@ -233,7 +233,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith('pdf-editor-') && k !== CACHE).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k.startsWith('pdf-editor-v') && k !== CACHE).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -242,11 +242,36 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+// "Share" to the installed app (Android): the PDFs arrive here as a form POST. They are kept
+// on the device only, in a separate cache that the page empties as soon as it has read them.
+const SHARE_CACHE = 'pdf-editor-share';
+const SHARE_ACTION = new URL('./share-target', self.location.href).pathname;
+
+async function receiveShare(req) {
+  const back = new URL('./?share-target', self.location.href);
+  try {
+    const form = await req.formData();
+    const cache = await caches.open(SHARE_CACHE);
+    const files = form.getAll('pdf').filter((f) => f && typeof f !== 'string');
+    await Promise.all(files.map((f, i) => cache.put(
+      new Request(new URL(`./shared/${Date.now()}-${i}`, self.location.href)),
+      new Response(f, { headers: { 'Content-Type': f.type || 'application/pdf', 'X-File-Name': encodeURIComponent(f.name || 'document.pdf') } }),
+    )));
+  } catch (err) {
+    console.warn('share-target', err);
+  }
+  return Response.redirect(back.href, 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.method === 'POST' && url.pathname === SHARE_ACTION) {
+    event.respondWith(receiveShare(req));
+    return;
+  }
+  if (req.method !== 'GET') return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     if (req.mode === 'navigate') {

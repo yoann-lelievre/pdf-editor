@@ -55,6 +55,12 @@ test('one manifest per language, named and described from the locale', async () 
     assert.equal(m.start_url, './');
     assert.equal(m.scope, './');
     for (const icon of m.icons) assert.ok(!icon.src.startsWith('/'), 'icon paths must be relative');
+    // Offered by the system for PDFs: "Open with" (file handler) and "Share" (share target).
+    assert.deepEqual(m.file_handlers, [{ action: './', accept: { 'application/pdf': ['.pdf'] }, launch_type: 'single-client' }]);
+    assert.equal(m.share_target.action, './share-target');
+    assert.equal(m.share_target.method, 'POST');
+    assert.equal(m.share_target.enctype, 'multipart/form-data');
+    assert.deepEqual(m.share_target.params.files, [{ name: 'pdf', accept: ['application/pdf', '.pdf'] }]);
   }
 });
 

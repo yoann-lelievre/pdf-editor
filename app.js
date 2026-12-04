@@ -2797,6 +2797,40 @@ function setupServiceWorker() {
   }).catch((err) => console.warn('SW registration failed', err));
 }
 
+// ---------------------------------------------------------------------------
+// Opening from the system: "Open with" (file handler, desktop) and "Share" (share target, Android).
+// The files stay on the device: the share target is answered by the service worker.
+// ---------------------------------------------------------------------------
+async function takeSharedFiles() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has('share-target')) return [];
+  url.searchParams.delete('share-target');
+  history.replaceState(null, '', url.pathname + url.search + url.hash);
+  if (!('caches' in window)) return [];
+  const cache = await caches.open('pdf-editor-share');
+  const files = [];
+  for (const req of await cache.keys()) {
+    const res = await cache.match(req);
+    await cache.delete(req);
+    if (!res) continue;
+    let name = 'document.pdf'; // i18n-ignore: fallback file name
+    try { name = decodeURIComponent(res.headers.get('X-File-Name') || name); } catch { /* keep the fallback */ }
+    files.push(new File([await res.blob()], name, { type: res.headers.get('Content-Type') || 'application/pdf' }));
+  }
+  return files;
+}
+
+function setupLaunchHandlers() {
+  if ('launchQueue' in window) {
+    window.launchQueue.setConsumer(async (params) => {
+      if (!params.files?.length) return;
+      const files = await Promise.all(params.files.map((h) => h.getFile()));
+      await openFiles(files, { append: false });
+    });
+  }
+  takeSharedFiles().then((files) => openFiles(files, { append: false })).catch(reportError);
+}
+
 async function init() {
   setupObservers();
   await setLanguage(detectLanguage());
@@ -2805,6 +2839,7 @@ async function init() {
   applyTranslations();
   applyPanels();
   setupServiceWorker();
+  setupLaunchHandlers();
   document.body.classList.add('ready');
 }
 

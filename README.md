@@ -7,7 +7,14 @@ URL de production : https://yoann-lelievre.github.io/pdf-editor/
 
 ## Fonctions
 - Ouvrir un PDF (sélecteur de fichier, glisser-déposer sur ordinateur) et fusionner d'autres PDF à la suite.
-- **Mode lecture par défaut** à l'ouverture (document seul, navigation, zoom). Un seul geste passe en **mode édition** (bouton « Éditer » flottant ou bouton de l'en-tête) ; l'état, la page et le zoom sont conservés.
+- **Ouvrir depuis le système** (app installée) :
+  - « Ouvrir avec » sur ordinateur (`file_handlers` + `launchQueue`, Chrome/Edge) ;
+  - « Partager » vers l'app sur Android (`share_target`). Le service worker reçoit le PDF sur l'appareil, le garde dans un cache local le temps que la page le lise, puis l'efface. Rien n'est envoyé au serveur.
+- **Mode lecture par défaut** à l'ouverture (document seul, navigation, zoom). Le bouton « Éditer / Lire » de l'en-tête bascule en un geste ; l'état, la page et le zoom sont conservés. « Enregistrer » est dans l'en-tête en mode édition.
+- **Changer de page** :
+  - au toucher, **balayer vers la gauche / la droite** (si la page est zoomée, le balayage la fait d'abord défiler jusqu'au bord) ;
+  - à la souris, une **barre de défilement du document** (une portion par page : glisser, cliquer, flèches, Début/Fin) et la **molette**, qui passe à la page suivante en bas de page et à la précédente en haut ;
+  - au clavier, Page préc./suiv. et Ctrl + Début/Fin ; ou une miniature.
 - **Zoom** : pincement, double appui, boutons + / −, pleine largeur, page entière, Ctrl + molette. La page est re-rendue nette après chaque geste. Les objets, champs et images restent alignés à tous les niveaux.
 - **Panneaux repliables** (miniatures, barre d'outils), état mémorisé sur l'appareil. **Plein écran** via l'API Fullscreen, ou « interface masquée » quand elle manque (iPhone), avec un bouton discret pour en sortir.
 - Miniatures (rendues à la demande, libérées hors écran) et page en grand.
@@ -20,9 +27,7 @@ URL de production : https://yoann-lelievre.github.io/pdf-editor/
 - **Barre de formatage** au-dessus du clavier virtuel : taille, gras, italique, couleur, alignement.
   - Aucun bouton ne prend le focus (pas de `select` ni d'`input` natif dans la barre), donc **le clavier reste ouvert**.
   - La barre suit le clavier (`visualViewport`), et le texte édité défile pour rester visible.
-- **Éléments flottants** :
-  - un seul bouton d'action par écran (Éditer en lecture, Enregistrer en édition), masqué pendant une sélection et rétracté au défilement en lecture ;
-  - une barre contextuelle près de l'objet sélectionné (modifier, remplacer, supprimer, terminer), jamais par-dessus.
+- **Barre contextuelle** près de l'objet sélectionné (modifier, remplacer, supprimer, terminer), jamais par-dessus.
 - Signature dessinée (doigt ou stylet) ou importée (PNG/JPG), à placer et redimensionner. Elle peut être mémorisée dans IndexedDB et supprimée.
 - **Images déjà présentes dans le PDF** : en mode édition, un contour pointillé signale les images modifiables. On peut les déplacer, les redimensionner, les remplacer (PNG/JPG) ou les supprimer.
 - **Formulaires AcroForm** : texte (une ou plusieurs lignes), case à cocher, boutons radio, liste déroulante.
@@ -52,18 +57,24 @@ URL de production : https://yoann-lelievre.github.io/pdf-editor/
 - **Mot de passe** : un PDF ouvert avec son mot de passe est enregistré **sans protection**, sauf si l'option est cochée. Les restrictions du mot de passe propriétaire (impression, copie…) ne sont pas reportées dans la copie.
 - **Formatage du texte** : Helvetica, avec quatre couleurs et trois alignements. Pas de soulignement, ni de police personnalisée.
 - **Clavier virtuel** : le positionnement repose sur `visualViewport`. Il est vérifié par émulation (Playwright) ; un contrôle sur appareil réel reste nécessaire (voir la liste ci-dessous).
-- Les tests tournent sous Chromium avec l'émulation iPhone, Android et iPad. Safari (WebKit) réel n'est pas testé automatiquement.
+- **Ouvrir avec / Partager** :
+  - « Ouvrir avec » n'existe que sur ordinateur (Chrome, Edge), une fois l'app installée. Chrome Android ne gère pas encore `file_handlers` : sur Android, utiliser **Partager → PDF-Editor**.
+  - Le partage vers l'app demande une installation par **Chrome** (WebAPK). Brave et d'autres navigateurs installent parfois un simple raccourci, qui n'apparaît pas dans la feuille de partage.
+  - iOS / iPadOS ne propose ni l'un ni l'autre aux web apps : ouvrir le fichier depuis l'app.
+- La barre de défilement du document n'apparaît qu'avec une souris ou un pavé tactile. Les pages s'affichent une par une : ce n'est pas un défilement continu.
+- Les tests tournent sous Chromium avec l'émulation iPhone, Android et iPad, plus un poste de bureau pour la souris. Safari (WebKit) réel n'est pas testé automatiquement.
 
 ## Vérifications manuelles sur téléphone
 1. **Clavier** : ajouter un texte, puis toucher taille +/−, gras, italique, couleur et alignement. Le clavier doit rester ouvert et le curseur continuer à écrire au même endroit.
 2. La barre de formatage colle au-dessus du clavier, et le texte édité reste visible, même tout en bas de la page.
 3. Un second appui sur un texte existant le rouvre à l'édition. « Terminé » ferme le clavier.
 4. Pincer pour zoomer, double appui, puis vérifier que texte, signature et champs restent à leur place.
-5. Faire défiler en lecture : le bouton « Éditer » se rétracte, puis revient.
+5. Balayer vers la gauche / la droite pour changer de page, aussi après avoir zoomé.
 6. Plein écran (iPhone : interface masquée) : en sortir par le bouton discret.
 7. Remplir un formulaire, enregistrer « modifiable », puis rouvrir la copie dans un autre lecteur PDF.
 8. Ouvrir un PDF protégé ; enregistrer une copie avec mot de passe et vérifier qu'elle le demande ailleurs.
 9. Déplacer, remplacer et supprimer une image d'un PDF (logo par exemple).
+10. App installée par Chrome (Android) : depuis un gestionnaire de fichiers ou un e-mail, **Partager → PDF-Editor** ouvre le PDF. Sur ordinateur : clic droit sur un PDF → **Ouvrir avec → PDF-Editor**.
 
 ## Architecture
 | Fichier | Rôle |
@@ -102,7 +113,7 @@ Prérequis : Node ≥ 22 et pnpm (version fixée par `packageManager`, activée 
 corepack enable
 pnpm install            # .npmrc : versions exactes, scripts d'installation désactivés
 pnpm run serve          # http://localhost:8080/pdf-editor/
-pnpm test               # tests unitaires + Playwright (iPhone, Android, iPad émulés)
+pnpm test               # tests unitaires + Playwright (iPhone, Android, iPad émulés, bureau)
 ```
 
 Autres scripts :
