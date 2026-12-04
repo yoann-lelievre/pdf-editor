@@ -97,5 +97,11 @@
   "error.emptySignature": "Bitte zeichnen Sie zuerst Ihre Unterschrift.",
   "error.signatureStore": "Kein Zugriff auf den Gerätespeicher für die Unterschrift.",
   "error.dropNoPdf": "Es werden nur PDF-Dateien angenommen.",
-  "error.unexpected": "Ein unerwarteter Fehler ist aufgetreten."
+  "error.unexpected": "Ein unerwarteter Fehler ist aufgetreten.",
+  "zoom.menu": "Zoom",
+  "zoom.in": "Vergrößern",
+  "zoom.out": "Verkleinern",
+  "zoom.fitWidth": "An Breite anpassen",
+  "zoom.fitPage": "Ganze Seite",
+  "zoom.percent": "{value} %"
 }

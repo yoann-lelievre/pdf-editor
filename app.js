@@ -42,6 +42,7 @@ const state = {
   images: new Map(),
   selected: null,
   dirty: false,
+  zoom: { mode: 'page' }, // kept across pages, modes and language changes
 };
 let seq = 0;
 const uid = (p) => `${p}${++seq}`;
@@ -56,7 +57,8 @@ for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-lay
   'btn-annot-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
   'busy-text', 'toast', 'drop-overlay', 'dlg-sign', 'tab-draw', 'tab-import', 'panel-draw', 'panel-import',
   'sign-pad', 'btn-sign-clear', 'btn-sign-pick', 'file-sign', 'sign-import-preview', 'sign-remember', 'saved-sign',
-  'saved-sign-img', 'btn-sign-use-saved', 'btn-sign-forget', 'btn-sign-cancel', 'btn-sign-apply']) {
+  'saved-sign-img', 'btn-sign-use-saved', 'btn-sign-forget', 'btn-sign-cancel', 'btn-sign-apply',
+  'btn-zoom', 'zoom-menu', 'btn-zoom-in', 'btn-zoom-out', 'btn-zoom-width', 'btn-zoom-page', 'zoom-value']) {
   el[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = $(id);
 }
 
@@ -580,7 +582,92 @@ async function goTo(index) {
   await renderCurrent();
 }
 
-async function renderCurrent() {
+// Zoom: state.zoom.mode is 'page' (whole page), 'width' (fit width) or 'custom' (scale in CSS px per pt).
+// The page is always rendered at its exact display scale (sharp); during a gesture the current
+// bitmap is only CSS-transformed, then re-rendered when the gesture ends. Added objects are
+// positioned in PDF points × viewScale, so they stay aligned at every zoom level.
+const ZOOM_STEP = 1.25;
+const MIN_ZOOM_FACTOR = 0.5; // × fit-page
+const MAX_ZOOM_FACTOR = 6; // × fit-width
+let zoomPreview = null; // { scale0, pt, cx0, cy0 } while a pinch/wheel gesture is running
+
+function fitScales(size) {
+  const availW = Math.max(100, el.stage.clientWidth - 16);
+  const availH = Math.max(100, el.stage.clientHeight - 16);
+  return { page: Math.min(availW / size.w, availH / size.h), width: availW / size.w };
+}
+
+function clampScale(scale, size) {
+  const fit = fitScales(size);
+  return Math.min(Math.max(scale, fit.page * MIN_ZOOM_FACTOR), Math.max(fit.width * MAX_ZOOM_FACTOR, 3));
+}
+
+function scaleFor(size) {
+  const fit = fitScales(size);
+  if (state.zoom.mode === 'width') return fit.width;
+  if (state.zoom.mode === 'custom') return clampScale(state.zoom.scale, size);
+  return fit.page;
+}
+
+/** Page point (pt) currently under a client position. */
+function pagePointAt(cx, cy) {
+  const r = el.page.getBoundingClientRect();
+  return { x: (cx - r.left) / viewScale, y: (cy - r.top) / viewScale };
+}
+
+function stageCenter() {
+  const r = el.stage.getBoundingClientRect();
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+}
+
+/** Anchor that keeps the page point under (cx, cy) in place after a zoom change. */
+function anchorAt(cx, cy) {
+  return { ...pagePointAt(cx, cy), cx, cy };
+}
+
+function setZoom(zoom, anchor = anchorAt(stageCenter().cx, stageCenter().cy)) {
+  state.zoom = zoom;
+  return renderCurrent({ anchor });
+}
+
+function zoomBy(factor, anchor) {
+  const page = currentPage();
+  if (!page?.size) return;
+  return setZoom({ mode: 'custom', scale: clampScale(viewScale * factor, page.size) }, anchor);
+}
+
+function updateZoomUI() {
+  el.zoomValue.textContent = t('zoom.percent', { value: Math.round((viewScale * 72 / 96) * 100) });
+  el.btnZoomWidth.setAttribute('aria-pressed', String(state.zoom.mode === 'width'));
+  el.btnZoomPage.setAttribute('aria-pressed', String(state.zoom.mode === 'page'));
+}
+
+function previewZoom(scale, cx, cy) {
+  const page = currentPage();
+  if (!zoomPreview || !page?.size) return;
+  const s = clampScale(scale, page.size);
+  const { scale0, pt, cx0, cy0 } = zoomPreview;
+  zoomPreview.scale = s;
+  zoomPreview.cx = cx;
+  zoomPreview.cy = cy;
+  el.page.style.transformOrigin = `${pt.x * scale0}px ${pt.y * scale0}px`;
+  el.page.style.transform = `translate(${cx - cx0}px, ${cy - cy0}px) scale(${s / scale0})`;
+}
+
+function startZoomPreview(cx, cy) {
+  zoomPreview = { scale0: viewScale, scale: viewScale, pt: pagePointAt(cx, cy), cx0: cx, cy0: cy, cx, cy };
+}
+
+function commitZoomPreview() {
+  if (!zoomPreview) return;
+  const { scale, pt, cx, cy, scale0 } = zoomPreview;
+  zoomPreview = null;
+  if (Math.abs(scale - scale0) < 0.001) { el.page.style.transform = ''; return; }
+  // The transform stays until the sharp bitmap is swapped in (no flash).
+  setZoom({ mode: 'custom', scale }, { ...pt, cx, cy });
+}
+
+async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
   updatePager();
   const page = state.pages[state.current];
   if (!page) return;
@@ -590,15 +677,12 @@ async function renderCurrent() {
   if (token !== renderToken) return;
   const base = p.getViewport({ scale: 1 });
   page.size = { w: base.width, h: base.height };
-  const stage = el.stage.getBoundingClientRect();
-  const availW = Math.max(100, stage.width - 16);
-  const availH = Math.max(100, stage.height - 16);
-  viewScale = Math.min(availW / base.width, availH / base.height);
-  const cssW = base.width * viewScale; // exact: rounding would shift objects vs. the page
-  const cssH = base.height * viewScale;
+  const scale = scaleFor(page.size);
+  const cssW = base.width * scale; // exact: rounding would shift objects vs. the page
+  const cssH = base.height * scale;
   let dpr = Math.min(window.devicePixelRatio || 1, 3);
   if (cssW * cssH * dpr * dpr > MAX_CANVAS_PIXELS) dpr = Math.sqrt(MAX_CANVAS_PIXELS / (cssW * cssH));
-  const vp = p.getViewport({ scale: viewScale * dpr });
+  const vp = p.getViewport({ scale: scale * dpr });
   mainTask?.cancel();
   // Render off-screen, then swap: avoids flashing a blank page.
   const canvas = document.createElement('canvas');
@@ -612,7 +696,8 @@ async function renderCurrent() {
     if (err?.name !== 'RenderingCancelledException') reportError(new AppError('error.render', {}, err));
     return;
   }
-  if (token !== renderToken) { canvas.width = canvas.height = 0; return; }
+  if (token !== renderToken || zoomPreview) { canvas.width = canvas.height = 0; return; }
+  const samePage = el.page.dataset.pageId === page.id;
   const old = el.pageCanvas;
   canvas.id = 'page-canvas';
   canvas.setAttribute('role', 'img');
@@ -620,18 +705,106 @@ async function renderCurrent() {
   old.replaceWith(canvas);
   old.width = old.height = 0; // free the previous bitmap
   el.pageCanvas = canvas;
+  viewScale = scale;
+  el.page.style.transform = '';
   el.page.style.width = `${cssW}px`;
   el.page.style.height = `${cssH}px`;
   el.page.dataset.pageId = page.id;
   p.cleanup();
+  if (anchor && samePage) {
+    el.stage.scrollLeft = el.page.offsetLeft + anchor.x * scale - (anchor.cx - el.stage.getBoundingClientRect().left);
+    el.stage.scrollTop = el.page.offsetTop + anchor.y * scale - (anchor.cy - el.stage.getBoundingClientRect().top);
+  } else if (!keepScroll || !samePage) {
+    el.stage.scrollTop = 0;
+    el.stage.scrollLeft = (el.stage.scrollWidth - el.stage.clientWidth) / 2;
+  }
+  updateZoomUI();
   renderAnnots();
+  document.dispatchEvent(new CustomEvent('pagerendered'));
 }
 
 let resizeTimer;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (state.pages.length) renderCurrent(); }, 150);
+  resizeTimer = setTimeout(() => {
+    if (state.pages.length) renderCurrent({ anchor: anchorAt(stageCenter().cx, stageCenter().cy) });
+  }, 150);
 });
+
+// Pinch (two fingers) and double-tap on the stage. One-finger panning stays native (touch-action: pan-x pan-y).
+let pinch = null;
+let lastTap = null;
+const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+const mid = (a, b) => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+
+el.stage.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 2 && state.pages.length) {
+    cancelAnnotGesture();
+    const [a, b] = e.touches;
+    const m = mid(a, b);
+    pinch = { d0: Math.max(dist(a, b), 1) };
+    startZoomPreview(m.x, m.y);
+    lastTap = null;
+  } else if (e.touches.length > 2) {
+    pinch = null;
+  }
+}, { passive: true });
+
+el.stage.addEventListener('touchmove', (e) => {
+  if (!pinch || e.touches.length < 2) return;
+  if (e.cancelable) e.preventDefault(); // no browser zoom / scroll while pinching
+  const [a, b] = e.touches;
+  const m = mid(a, b);
+  previewZoom(zoomPreview.scale0 * (dist(a, b) / pinch.d0), m.x, m.y);
+}, { passive: false });
+
+el.stage.addEventListener('touchend', (e) => {
+  if (pinch) {
+    if (e.touches.length < 2) { pinch = null; commitZoomPreview(); }
+    return;
+  }
+  if (e.touches.length || e.changedTouches.length !== 1) return;
+  const tch = e.changedTouches[0];
+  if (e.target.closest?.('.annot, .form-field, button, .ctxbar')) { lastTap = null; return; }
+  const now = performance.now();
+  if (lastTap && now - lastTap.time < 320 && Math.hypot(tch.clientX - lastTap.x, tch.clientY - lastTap.y) < 30) {
+    lastTap = null;
+    e.preventDefault(); // no synthetic click / browser zoom
+    toggleZoomAt(tch.clientX, tch.clientY);
+  } else {
+    lastTap = { time: now, x: tch.clientX, y: tch.clientY };
+  }
+}, { passive: false });
+
+el.stage.addEventListener('touchcancel', () => { if (pinch) { pinch = null; commitZoomPreview(); } });
+
+function toggleZoomAt(cx, cy) {
+  const page = currentPage();
+  if (!page?.size) return;
+  const fit = fitScales(page.size);
+  if (state.zoom.mode === 'page' || viewScale <= fit.page * 1.05) {
+    setZoom({ mode: 'custom', scale: clampScale(Math.max(fit.page * 2.5, fit.width * 1.5), page.size) }, anchorAt(cx, cy));
+  } else {
+    setZoom({ mode: 'page' }, anchorAt(cx, cy));
+  }
+}
+
+el.stage.addEventListener('dblclick', (e) => {
+  if (e.target.closest('.annot, .form-field, button')) return;
+  toggleZoomAt(e.clientX, e.clientY);
+});
+
+// Ctrl/⌘ + wheel or trackpad pinch on desktop.
+let wheelTimer;
+el.stage.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  if (!state.pages.length) return;
+  e.preventDefault();
+  if (!zoomPreview) startZoomPreview(e.clientX, e.clientY);
+  previewZoom(zoomPreview.scale * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(commitZoomPreview, 180);
+}, { passive: false });
 
 // ---------------------------------------------------------------------------
 // Annotations (editable objects until export)
@@ -837,6 +1010,15 @@ function onAnnotMove(e) {
   clampAnnot(g.a);
   layoutAnnot(g.node, g.a);
   state.dirty = true;
+}
+
+function cancelAnnotGesture() {
+  if (!gesture) return;
+  const { node } = gesture;
+  node.removeEventListener('pointermove', onAnnotMove);
+  node.removeEventListener('pointerup', endAnnotGesture);
+  node.removeEventListener('pointercancel', endAnnotGesture);
+  gesture = null;
 }
 
 function endAnnotGesture(e) {
@@ -1323,6 +1505,55 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'PageDown') { e.preventDefault(); goTo(state.current + 1); }
   if (e.key === 'PageUp') { e.preventDefault(); goTo(state.current - 1); }
 });
+
+// Custom pop-up menus (no native <select>): toggled by a button with aria-expanded.
+function setupMenu(button, menu) {
+  const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false'); };
+  button.setAttribute('aria-haspopup', 'true');
+  button.setAttribute('aria-expanded', 'false');
+  onPress(button, () => {
+    const open = menu.hidden;
+    for (const m of document.querySelectorAll('.menu')) if (m !== menu) m.hidden = true;
+    menu.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) close();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { close(); button.focus(); } });
+  return close;
+}
+
+/**
+ * Activate on press without stealing focus: pointerdown/mousedown are cancelled so a text being
+ * edited keeps the focus (and the virtual keyboard stays open). Keyboard activation still uses click.
+ */
+function onPress(button, fn) {
+  let pressed = false;
+  const keep = (e) => { e.preventDefault(); };
+  button.addEventListener('pointerdown', (e) => { if (e.button === 0) { keep(e); pressed = true; } });
+  button.addEventListener('mousedown', keep);
+  button.addEventListener('pointerup', (e) => {
+    if (!pressed) return;
+    pressed = false;
+    const r = button.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    if (button.disabled) return;
+    e.preventDefault();
+    fn(e);
+  });
+  button.addEventListener('pointercancel', () => { pressed = false; });
+  button.addEventListener('click', (e) => {
+    // Pointer activations were handled on pointerup; only keyboard clicks (detail 0) remain.
+    if (e.detail === 0 && !button.disabled) fn(e);
+  });
+}
+
+const closeZoomMenu = setupMenu(el.btnZoom, el.zoomMenu);
+onPress(el.btnZoomIn, () => zoomBy(ZOOM_STEP));
+onPress(el.btnZoomOut, () => zoomBy(1 / ZOOM_STEP));
+onPress(el.btnZoomWidth, () => { setZoom({ mode: 'width' }); closeZoomMenu(); });
+onPress(el.btnZoomPage, () => { setZoom({ mode: 'page' }); closeZoomMenu(); });
 
 // Desktop drag & drop of files
 let dragDepth = 0;

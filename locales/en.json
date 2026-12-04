@@ -97,5 +97,11 @@
   "error.emptySignature": "Please draw your signature first.",
   "error.signatureStore": "Couldn’t access device storage for the signature.",
   "error.dropNoPdf": "Only PDF files are accepted.",
-  "error.unexpected": "Something unexpected went wrong."
+  "error.unexpected": "Something unexpected went wrong.",
+  "zoom.menu": "Zoom",
+  "zoom.in": "Zoom in",
+  "zoom.out": "Zoom out",
+  "zoom.fitWidth": "Fit to width",
+  "zoom.fitPage": "Whole page",
+  "zoom.percent": "{value}%"
 }

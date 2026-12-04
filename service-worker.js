@@ -4,7 +4,7 @@
 const CACHE_VERSION = 1;
 
 // <precache>
-const REVISION = '1545c939f8df';
+const REVISION = 'cd808c859227';
 const PRECACHE = [
   './',
   'index.html',

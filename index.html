@@ -33,6 +33,9 @@
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-globe" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8M8 10.5h5M10.5 8v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-fit-width" viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M7 12h10M7 12l3-3M7 12l3 3M17 12l-3-3M17 12l-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fit-page" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   </svg>
 
   <header class="topbar">
@@ -80,11 +83,25 @@
           <button type="button" class="icon-btn" id="btn-prev" data-i18n-aria="page.prev"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
           <span id="page-indicator" class="page-indicator" aria-live="polite"></span>
           <button type="button" class="icon-btn" id="btn-next" data-i18n-aria="page.next"><svg aria-hidden="true"><use href="#i-right"/></svg></button>
+          <div class="menu-anchor">
+            <button type="button" class="icon-btn" id="btn-zoom" data-i18n-aria="zoom.menu" data-i18n-title="zoom.menu"><svg aria-hidden="true"><use href="#i-zoom"/></svg></button>
+            <div class="menu zoom-menu" id="zoom-menu" role="group" data-i18n-aria="zoom.menu" hidden>
+              <div class="menu-row">
+                <button type="button" class="icon-btn" id="btn-zoom-out" data-i18n-aria="zoom.out"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+                <span class="zoom-value" id="zoom-value" aria-live="polite"></span>
+                <button type="button" class="icon-btn" id="btn-zoom-in" data-i18n-aria="zoom.in"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+              </div>
+              <button type="button" class="menu-item" id="btn-zoom-width"><svg aria-hidden="true"><use href="#i-fit-width"/></svg><span data-i18n="zoom.fitWidth"></span></button>
+              <button type="button" class="menu-item" id="btn-zoom-page"><svg aria-hidden="true"><use href="#i-fit-page"/></svg><span data-i18n="zoom.fitPage"></span></button>
+            </div>
+          </div>
         </div>
         <div class="stage" id="stage">
-          <div class="page" id="page">
-            <canvas id="page-canvas"></canvas>
-            <div class="annot-layer" id="annot-layer"></div>
+          <div class="stage-inner" id="stage-inner">
+            <div class="page" id="page">
+              <canvas id="page-canvas"></canvas>
+              <div class="annot-layer" id="annot-layer"></div>
+            </div>
           </div>
         </div>
       </div>

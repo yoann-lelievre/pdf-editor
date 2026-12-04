@@ -97,5 +97,11 @@
   "error.emptySignature": "Dessinez d’abord votre signature.",
   "error.signatureStore": "Impossible d’accéder au stockage de l’appareil pour la signature.",
   "error.dropNoPdf": "Seuls les fichiers PDF sont acceptés.",
-  "error.unexpected": "Une erreur inattendue s’est produite."
+  "error.unexpected": "Une erreur inattendue s’est produite.",
+  "zoom.menu": "Zoom",
+  "zoom.in": "Zoom avant",
+  "zoom.out": "Zoom arrière",
+  "zoom.fitWidth": "Ajuster à la largeur",
+  "zoom.fitPage": "Page entière",
+  "zoom.percent": "{value} %"
 }

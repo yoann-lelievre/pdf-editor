@@ -31,6 +31,7 @@ export async function openPdf(page, name) {
   await page.setInputFiles('#file-open', fixture(name));
   await expect(page.locator('#editor')).toBeVisible();
   await expect(page.locator('#page-indicator')).toHaveText(/^1 \/ \d+$/);
+  await expect(page.locator('#page')).toHaveAttribute('data-page-id', /.+/); // first page rendered
 }
 
 export async function addPdfs(page, names) {
@@ -121,4 +122,46 @@ export function todayIn(lang) {
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   return lang === 'de' ? `${dd}.${mm}.${d.getFullYear()}` : `${dd}/${mm}/${d.getFullYear()}`;
+}
+
+/** Two-finger pinch through CDP around `c`, fingers going from distance d0 to d1. */
+export async function pinch(page, c, d0, d1, steps = 10) {
+  const cdp = await page.context().newCDPSession(page);
+  const pts = (d) => [{ x: c.x - d / 2, y: c.y, id: 1 }, { x: c.x + d / 2, y: c.y, id: 2 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(d0) });
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(d0 + ((d1 - d0) * i) / steps) });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+/** Two quick taps at the same spot. */
+export async function doubleTap(page, c) {
+  const cdp = await page.context().newCDPSession(page);
+  for (let i = 0; i < 2; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(80);
+  }
+  await cdp.detach();
+}
+
+/** Displayed page metrics: CSS size, canvas bitmap size, device pixel ratio. */
+export async function pageMetrics(page) {
+  return page.evaluate(() => {
+    const r = document.getElementById('page').getBoundingClientRect();
+    const c = document.getElementById('page-canvas');
+    return { w: r.width, h: r.height, cw: c.width, ch: c.height, dpr: window.devicePixelRatio,
+      transform: document.getElementById('page').style.transform };
+  });
+}
+
+/** Wait until the main page has been re-rendered (bitmap swapped, no gesture transform). */
+export async function waitRendered(page, predicate) {
+  await expect.poll(async () => {
+    const m = await pageMetrics(page);
+    return !m.transform && predicate(m);
+  }, { timeout: 10_000 }).toBe(true);
 }
