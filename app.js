@@ -59,7 +59,8 @@ for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-lay
   'btn-prev', 'btn-next', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
   'toolbar', 'formatbar', 'fmt-text', 'btn-bold', 'btn-italic', 'btn-color', 'color-menu', 'color-swatch',
   'btn-align', 'align-menu', 'align-icon', 'stage-inner', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
-  'btn-annot-done', 'form-layer', 'dlg-save', 'save-form-options', 'save-form-flatten', 'ctxbar', 'btn-annot-edit', 'btn-format-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
+  'btn-annot-done', 'dlg-password', 'password-message', 'password-input', 'password-show', 'password-error',
+  'save-protect-on', 'save-protect-fields', 'save-pw', 'save-pw2', 'save-pw-show', 'save-pw-error', 'save-form', 'form-layer', 'dlg-save', 'save-form-options', 'save-form-flatten', 'ctxbar', 'btn-annot-edit', 'btn-format-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
   'busy-text', 'toast', 'drop-overlay', 'dlg-sign', 'tab-draw', 'tab-import', 'panel-draw', 'panel-import',
   'sign-pad', 'btn-sign-clear', 'btn-sign-pick', 'file-sign', 'sign-import-preview', 'sign-remember', 'saved-sign',
   'saved-sign-img', 'btn-sign-use-saved', 'btn-sign-forget', 'btn-sign-cancel', 'btn-sign-apply',
@@ -128,19 +129,80 @@ function isPdf(bytes) {
   return head.includes('%PDF-');
 }
 
-async function loadSource(file) {
-  const bytes = await readFileBytes(file);
-  if (!isPdf(bytes)) throw new AppError('error.notPdf', { name: file.name });
-  let pdf;
-  let task;
+/**
+ * Open with pdf.js; for a protected file, ask for the password (again if wrong) in our dialog.
+ * The password is returned to the caller only to decrypt once; it is never stored nor logged.
+ */
+async function openWithPassword(name, bytes) {
+  let password = null;
+  let cancelled = false;
+  // pdf.js transfers the buffer to its worker: give it a copy, keep ours intact.
+  const task = pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: bytes.slice() });
+  task.onPassword = (update, reason) => {
+    busy(null);
+    passwordDialog(name, reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD).then((pw) => {
+      if (pw === null) {
+        cancelled = true;
+        task.destroy();
+        return;
+      }
+      busy('busy.opening');
+      password = pw;
+      update(pw);
+    });
+  };
   try {
-    // pdf.js transfers the buffer to its worker: give it a copy, keep ours intact.
-    task = pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: bytes.slice() });
-    pdf = await task.promise;
+    const pdf = await task.promise;
+    return { pdf, task, password };
   } catch (err) {
-    task?.destroy();
-    if (err?.name === 'PasswordException') throw new AppError('error.encrypted', { name: file.name });
-    throw new AppError('error.openFailed', { name: file.name }, err);
+    task.destroy();
+    if (cancelled) throw new AppError('error.passwordCancelled', { name });
+    throw new AppError('error.openFailed', { name }, err);
+  }
+}
+
+function passwordDialog(name, wrong) {
+  return new Promise((resolve) => {
+    const d = el.dlgPassword;
+    el.passwordMessage.textContent = t('password.message', { name });
+    el.passwordError.hidden = !wrong;
+    el.passwordInput.value = '';
+    el.passwordInput.type = 'password';
+    el.passwordShow.checked = false;
+    el.passwordInput.setAttribute('aria-invalid', String(wrong));
+    const onClose = () => {
+      d.removeEventListener('close', onClose);
+      const value = el.passwordInput.value;
+      el.passwordInput.value = '';
+      resolve(d.returnValue === 'ok' ? value : null);
+    };
+    d.returnValue = '';
+    d.addEventListener('close', onClose);
+    d.showModal();
+    el.passwordInput.focus();
+  });
+}
+
+async function loadSource(file) {
+  const original = await readFileBytes(file);
+  if (!isPdf(original)) throw new AppError('error.notPdf', { name: file.name });
+  let bytes = original;
+  let { pdf, task, password } = await openWithPassword(file.name, original);
+  // Encrypted (user or owner password): keep a decrypted copy in memory for the export, and
+  // reopen pdf.js on it so the password is not kept anywhere. The file itself is never written.
+  const encrypted = password !== null || (await pdf.getPermissions().catch(() => null)) !== null;
+  if (encrypted) {
+    try {
+      const doc = await PDFDocument.load(original, { password: password ?? '', updateMetadata: false });
+      bytes = await doc.save({ updateFieldAppearances: false });
+    } catch (err) {
+      task.destroy();
+      throw new AppError('error.decryptFailed', { name: file.name }, err);
+    } finally {
+      password = null;
+    }
+    task.destroy();
+    ({ pdf, task } = await openWithPassword(file.name, bytes));
   }
   const src = { id: uid('s'), name: file.name, bytes, pdf, task, form: await readFormInfo(pdf), values: new Map() };
   state.sources.set(src.id, src);
@@ -1660,21 +1722,59 @@ function rebuildAcroForm(out, formDocs) {
   out.catalog.set(PDFName.of('AcroForm'), ctx.register(acro));
 }
 
-/** Ask how to save when the copy contains a form; resolves to { flatten } or null if cancelled. */
+/**
+ * Save options: form handling (only when the copy has a form) and optional password protection.
+ * Resolves to { flatten, password } or null if cancelled. Password fields are emptied on close.
+ */
 function saveOptionsDialog({ hasForm }) {
-  if (!hasForm) return Promise.resolve({ flatten: false });
   return new Promise((resolve) => {
+    const d = el.dlgSave;
     el.saveFormOptions.hidden = !hasForm;
+    el.saveProtectOn.checked = false;
+    el.saveProtectFields.hidden = true;
+    clearSavePasswords();
     const onClose = () => {
-      el.dlgSave.removeEventListener('close', onClose);
-      if (el.dlgSave.returnValue !== 'save') return resolve(null);
-      resolve({ flatten: el.saveFormFlatten.checked });
+      d.removeEventListener('close', onClose);
+      const password = el.saveProtectOn.checked ? el.savePw.value : null;
+      clearSavePasswords();
+      if (d.returnValue !== 'save') return resolve(null);
+      resolve({ flatten: hasForm && el.saveFormFlatten.checked, password });
     };
-    el.dlgSave.returnValue = '';
-    el.dlgSave.addEventListener('close', onClose);
-    el.dlgSave.showModal();
+    d.returnValue = '';
+    d.addEventListener('close', onClose);
+    d.showModal();
   });
 }
+
+function clearSavePasswords() {
+  el.savePw.value = '';
+  el.savePw2.value = '';
+  el.savePwError.hidden = true;
+  el.savePwShow.checked = false;
+  el.savePw.type = el.savePw2.type = 'password';
+}
+
+el.saveProtectOn.addEventListener('change', () => {
+  el.saveProtectFields.hidden = !el.saveProtectOn.checked;
+  if (el.saveProtectOn.checked) el.savePw.focus();
+});
+el.savePwShow.addEventListener('change', () => {
+  el.savePw.type = el.savePw2.type = el.savePwShow.checked ? 'text' : 'password';
+});
+el.passwordShow.addEventListener('change', () => {
+  el.passwordInput.type = el.passwordShow.checked ? 'text' : 'password';
+});
+el.saveForm.addEventListener('submit', (e) => {
+  if (e.submitter?.value !== 'save' || !el.saveProtectOn.checked) return;
+  let error = null;
+  if (!el.savePw.value) error = 'save.protect.errorEmpty';
+  else if (el.savePw.value !== el.savePw2.value) error = 'save.protect.errorMismatch';
+  if (!error) return;
+  e.preventDefault();
+  el.savePwError.textContent = t(error);
+  el.savePwError.hidden = false;
+  (error === 'save.protect.errorEmpty' ? el.savePw : el.savePw2).focus();
+});
 
 // ---------------------------------------------------------------------------
 // Export: new PDF assembled from untouched source bytes; annotations flattened here only
@@ -1759,6 +1859,8 @@ async function exportPdf() {
     if (formDocs.length) rebuildAcroForm(out, formDocs);
     out.setProducer('pdf-editor');
     out.setModificationDate(new Date());
+    // AES-256 (PDF 2.0, V5/R6). The password only lives in this call.
+    if (options.password) out.encrypt({ userPassword: options.password, ownerPassword: options.password });
     const bytes = await out.save();
     const name = `${state.baseName}${t('file.suffix')}.pdf`;
     await deliver(bytes, name);

@@ -79,14 +79,18 @@ export const center = async (locator) => {
 };
 
 /** Click Save and return the downloaded copy. */
-export async function save(page, { form = null } = {}) {
+export async function save(page, { form = null, password = null } = {}) {
   const [download] = await Promise.all([page.waitForEvent('download'), (async () => {
     await page.click('#btn-save');
-    if (form) {
-      await expect(page.locator('#dlg-save')).toBeVisible();
-      await page.locator(form === 'flatten' ? '#save-form-flatten' : '#save-form-keep').check();
-      await page.click('#save-ok');
+    await expect(page.locator('#dlg-save')).toBeVisible();
+    await expect(page.locator('#save-form-options')).toBeVisible({ visible: !!form });
+    if (form) await page.locator(form === 'flatten' ? '#save-form-flatten' : '#save-form-keep').check();
+    if (password) {
+      await page.locator('#save-protect-on').check();
+      await page.fill('#save-pw', password);
+      await page.fill('#save-pw2', password);
     }
+    await page.click('#save-ok');
   })()]);
   const path = await download.path();
   return { name: download.suggestedFilename(), path, bytes: new Uint8Array(await readFile(path)) };

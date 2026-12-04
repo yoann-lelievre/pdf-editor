@@ -98,6 +98,18 @@ async function pureXfaPdf() {
   return doc.save();
 }
 
+export const PROTECTED_PASSWORD = 'Geheim-ß1';
+
+/** Encrypted with @cantoo/pdf-lib (AES-256 by default). */
+async function protectedPdf(options) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage([595, 842]).drawText('SECRET P1', { x: 60, y: 760, size: 24, font });
+  doc.addPage([595, 842]).drawText('SECRET P2', { x: 60, y: 760, size: 24, font });
+  doc.encrypt(options);
+  return doc.save();
+}
+
 export async function makeFixtures() {
   await mkdir(OUT, { recursive: true });
   await writeFile(join(OUT, 'multi.pdf'), await labelled(MULTI));
@@ -114,6 +126,8 @@ export async function makeFixtures() {
   }));
   await writeFile(join(OUT, 'not-a-pdf.pdf'), 'hello, I am not a PDF');
   await writeFile(join(OUT, 'form.pdf'), await formPdf());
+  await writeFile(join(OUT, 'protected.pdf'), await protectedPdf({ userPassword: PROTECTED_PASSWORD, ownerPassword: PROTECTED_PASSWORD }));
+  await writeFile(join(OUT, 'owner-only.pdf'), await protectedPdf({ userPassword: '', ownerPassword: 'owner-secret', permissions: { modifying: false } }));
   await writeFile(join(OUT, 'xfa-hybrid.pdf'), await formPdf({ xfa: true }));
   await writeFile(join(OUT, 'xfa-pure.pdf'), await pureXfaPdf());
 }

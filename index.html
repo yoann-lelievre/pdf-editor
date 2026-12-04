@@ -175,9 +175,52 @@
           <span><strong data-i18n="save.form.flatten"></strong><small data-i18n="save.form.flattenHint"></small></span>
         </label>
       </fieldset>
+      <fieldset class="choices" id="save-protect">
+        <legend data-i18n="save.protect.legend"></legend>
+        <label class="check">
+          <input type="checkbox" id="save-protect-on">
+          <span data-i18n="save.protect.on"></span>
+        </label>
+        <div class="protect-fields" id="save-protect-fields" hidden>
+          <label class="field">
+            <span data-i18n="save.protect.password"></span>
+            <input type="password" id="save-pw" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span data-i18n="save.protect.confirm"></span>
+            <input type="password" id="save-pw2" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+          </label>
+          <label class="check">
+            <input type="checkbox" id="save-pw-show">
+            <span data-i18n="password.show"></span>
+          </label>
+          <p class="hint" data-i18n="save.protect.hint"></p>
+          <p class="field-error" id="save-pw-error" role="alert" hidden></p>
+        </div>
+      </fieldset>
       <div class="dialog-actions">
         <button type="submit" value="cancel" class="btn" id="save-cancel" data-i18n="common.cancel" formnovalidate></button>
         <button type="submit" value="save" class="btn primary" id="save-ok" data-i18n="action.save"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-password" class="dialog" aria-labelledby="password-title">
+    <form method="dialog" id="password-form">
+      <h2 id="password-title" data-i18n="password.title"></h2>
+      <p id="password-message"></p>
+      <label class="field">
+        <span data-i18n="password.label"></span>
+        <input type="password" id="password-input" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+      </label>
+      <label class="check">
+        <input type="checkbox" id="password-show">
+        <span data-i18n="password.show"></span>
+      </label>
+      <p class="field-error" id="password-error" role="alert" data-i18n="password.wrong" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn" data-i18n="common.cancel" formnovalidate></button>
+        <button type="submit" value="ok" class="btn primary" id="password-ok" data-i18n="password.open"></button>
       </div>
     </form>
   </dialog>
