@@ -98,6 +98,31 @@ async function pureXfaPdf() {
   return doc.save();
 }
 
+/** Images placed in the page content: editable logo, repeated stamp, rotated page, full-page scan. */
+export const IMAGES = {
+  logo: { x: 100, y: 600, w: 200, h: 100 }, // PDF user space, page 1
+  stamp: [{ x: 100, y: 300 }, { x: 350, y: 300 }], // same XObject twice: not editable
+  rotated: { x: 100, y: 100, w: 150, h: 100 }, // page 2, /Rotate 90
+};
+async function imagesPdf() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const logo = await doc.embedPng(png(40, 20, () => [220, 30, 30, 255]));
+  const stamp = await doc.embedPng(png(10, 10, () => [30, 30, 220, 255]));
+  const scan = await doc.embedPng(png(50, 70, () => [200, 200, 200, 255]));
+  const p1 = doc.addPage([595, 842]);
+  p1.drawText('IMAGES P1', { x: 60, y: 800, size: 18, font });
+  p1.drawImage(logo, { x: IMAGES.logo.x, y: IMAGES.logo.y, width: IMAGES.logo.w, height: IMAGES.logo.h });
+  for (const at of IMAGES.stamp) p1.drawImage(stamp, { ...at, width: 80, height: 80 });
+  const p2 = doc.addPage([595, 842]);
+  p2.drawText('IMAGES P2', { x: 60, y: 800, size: 18, font });
+  p2.drawImage(logo, { x: IMAGES.rotated.x, y: IMAGES.rotated.y, width: IMAGES.rotated.w, height: IMAGES.rotated.h });
+  p2.setRotation(degrees(90));
+  const p3 = doc.addPage([595, 842]);
+  p3.drawImage(scan, { x: 0, y: 0, width: 595, height: 842 });
+  return doc.save();
+}
+
 export const PROTECTED_PASSWORD = 'Geheim-ß1';
 
 /** Encrypted with @cantoo/pdf-lib (AES-256 by default). */
@@ -126,6 +151,7 @@ export async function makeFixtures() {
   }));
   await writeFile(join(OUT, 'not-a-pdf.pdf'), 'hello, I am not a PDF');
   await writeFile(join(OUT, 'form.pdf'), await formPdf());
+  await writeFile(join(OUT, 'images.pdf'), await imagesPdf());
   await writeFile(join(OUT, 'protected.pdf'), await protectedPdf({ userPassword: PROTECTED_PASSWORD, ownerPassword: PROTECTED_PASSWORD }));
   await writeFile(join(OUT, 'owner-only.pdf'), await protectedPdf({ userPassword: '', ownerPassword: 'owner-secret', permissions: { modifying: false } }));
   await writeFile(join(OUT, 'xfa-hybrid.pdf'), await formPdf({ xfa: true }));

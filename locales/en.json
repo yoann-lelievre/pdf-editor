@@ -152,5 +152,8 @@
   "save.protect.confirm": "Confirm password",
   "save.protect.hint": "AES-256 encryption. The password is neither stored nor recoverable: write it down.",
   "save.protect.errorEmpty": "Enter a password.",
-  "save.protect.errorMismatch": "The two passwords do not match."
+  "save.protect.errorMismatch": "The two passwords do not match.",
+  "image.hintAria": "Document image: tap to select it",
+  "image.aria": "Document image. Drag to move, use the handle to resize",
+  "selection.replace": "Replace the image"
 }

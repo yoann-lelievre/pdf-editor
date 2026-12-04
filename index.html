@@ -43,6 +43,7 @@
     <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-exit-fullscreen" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9.5a1.5 1.5 0 1 0 0-.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
     <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></symbol>
     <symbol id="i-italic" viewBox="0 0 24 24"><path d="M10 4h8M6 20h8M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
@@ -115,6 +116,7 @@
         <button type="button" class="fab" id="btn-save" data-i18n-aria="action.save.aria"><svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span></button>
         <div class="ctxbar" id="ctxbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
           <button type="button" class="icon-btn" id="btn-annot-edit" data-i18n-aria="selection.edit" data-i18n-title="selection.edit"><svg aria-hidden="true"><use href="#i-edit"/></svg></button>
+          <button type="button" class="icon-btn" id="btn-annot-replace" data-i18n-aria="selection.replace" data-i18n-title="selection.replace" hidden><svg aria-hidden="true"><use href="#i-image"/></svg></button>
           <button type="button" class="icon-btn danger" id="btn-annot-delete" data-i18n-aria="selection.delete" data-i18n-title="selection.delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
           <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
         </div>
@@ -122,6 +124,7 @@
           <div class="stage-inner" id="stage-inner">
             <div class="page" id="page">
               <canvas id="page-canvas"></canvas>
+              <div class="image-layer" id="image-layer"></div>
               <div class="form-layer" id="form-layer"></div>
               <div class="annot-layer" id="annot-layer"></div>
             </div>
@@ -251,6 +254,7 @@
       <p class="hint" data-i18n="sign.importHint"></p>
       <button type="button" class="btn" id="btn-sign-pick" data-i18n="sign.pickImage"></button>
       <input type="file" id="file-sign" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
+  <input type="file" id="file-image" accept="image/png,image/jpeg" hidden>
       <div class="sign-preview" id="sign-import-preview"></div>
     </div>
     <label class="check">

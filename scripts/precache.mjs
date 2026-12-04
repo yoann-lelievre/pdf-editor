@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const APP_FILES = [
-  'index.html', 'app.js', 'i18n.js', 'geometry.js', 'styles.css',
+  'index.html', 'app.js', 'i18n.js', 'geometry.js', 'content-scan.js', 'styles.css',
   'manifest.de.webmanifest', 'manifest.en.webmanifest', 'manifest.fr.webmanifest',
 ];
 const DIRS = ['locales', 'icons', 'vendor'];

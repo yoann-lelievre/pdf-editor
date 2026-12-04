@@ -14,7 +14,7 @@ const TYPES = {
   '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream',
   '.ttf': 'font/ttf', '.icc': 'application/vnd.iccprofile', '.pdf': 'application/pdf',
 };
-const ALLOWED = /^(index\.html|app\.js|i18n\.js|geometry\.js|styles\.css|service-worker\.js|manifest\.(de|en|fr)\.webmanifest|(locales|icons|vendor)\/.+)$/;
+const ALLOWED = /^(index\.html|app\.js|i18n\.js|geometry\.js|content-scan\.js|styles\.css|service-worker\.js|manifest\.(de|en|fr)\.webmanifest|(locales|icons|vendor)\/.+)$/;
 
 export function startServer(port = 0) {
   const hits = [];

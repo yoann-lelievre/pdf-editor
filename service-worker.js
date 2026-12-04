@@ -4,13 +4,14 @@
 const CACHE_VERSION = 1;
 
 // <precache>
-const REVISION = '0f857a7b55dc';
+const REVISION = 'ba663e67b0ce';
 const PRECACHE = [
   './',
   'index.html',
   'app.js',
   'i18n.js',
   'geometry.js',
+  'content-scan.js',
   'styles.css',
   'manifest.de.webmanifest',
   'manifest.en.webmanifest',

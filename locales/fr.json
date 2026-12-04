@@ -152,5 +152,8 @@
   "save.protect.confirm": "Confirmer le mot de passe",
   "save.protect.hint": "Chiffrement AES-256. Le mot de passe n’est ni enregistré ni récupérable : notez-le.",
   "save.protect.errorEmpty": "Saisissez un mot de passe.",
-  "save.protect.errorMismatch": "Les deux mots de passe ne correspondent pas."
+  "save.protect.errorMismatch": "Les deux mots de passe ne correspondent pas.",
+  "image.hintAria": "Image du document : touchez pour la sélectionner",
+  "image.aria": "Image du document. Glissez pour déplacer, poignée pour redimensionner",
+  "selection.replace": "Remplacer l’image"
 }

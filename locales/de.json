@@ -152,5 +152,8 @@
   "save.protect.confirm": "Passwort bestätigen",
   "save.protect.hint": "AES-256-Verschlüsselung. Das Passwort wird weder gespeichert noch kann es wiederhergestellt werden: Notieren Sie es.",
   "save.protect.errorEmpty": "Bitte ein Passwort eingeben.",
-  "save.protect.errorMismatch": "Die beiden Passwörter stimmen nicht überein."
+  "save.protect.errorMismatch": "Die beiden Passwörter stimmen nicht überein.",
+  "image.hintAria": "Bild im Dokument: zum Auswählen antippen",
+  "image.aria": "Bild im Dokument. Ziehen zum Verschieben, Griff zum Ändern der Größe",
+  "selection.replace": "Bild ersetzen"
 }

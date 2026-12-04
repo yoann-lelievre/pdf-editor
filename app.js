@@ -2,9 +2,11 @@
 import * as pdfjsLib from './vendor/pdfjs/pdf.min.mjs';
 import {
   PDFDocument, StandardFonts, degrees, rgb, PDFName, PDFDict, PDFArray, PDFString, PDFHexString, PDFObjectCopier,
-  PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList,
+  PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, PDFRawStream, PDFStream,
+  decodePDFRawStream, concatTransformationMatrix, drawObject, pushGraphicsState, popGraphicsState,
 } from './vendor/pdf-lib/pdf-lib.esm.min.js';
 import { visualToPdf, normalizeRotation, unsupportedChars } from './geometry.js';
+import { scanXObjectPlacements, placementBox, movedMatrix } from './content-scan.js';
 import { t, detectLanguage, setLanguage, getLanguage, formatDate, applyTranslations } from './i18n.js';
 
 const abs = (p) => new URL(p, document.baseURI).href;
@@ -59,7 +61,7 @@ for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-lay
   'btn-prev', 'btn-next', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
   'toolbar', 'formatbar', 'fmt-text', 'btn-bold', 'btn-italic', 'btn-color', 'color-menu', 'color-swatch',
   'btn-align', 'align-menu', 'align-icon', 'stage-inner', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
-  'btn-annot-done', 'dlg-password', 'password-message', 'password-input', 'password-show', 'password-error',
+  'btn-annot-done', 'btn-annot-replace', 'file-image', 'image-layer', 'dlg-password', 'password-message', 'password-input', 'password-show', 'password-error',
   'save-protect-on', 'save-protect-fields', 'save-pw', 'save-pw2', 'save-pw-show', 'save-pw-error', 'save-form', 'form-layer', 'dlg-save', 'save-form-options', 'save-form-flatten', 'ctxbar', 'btn-annot-edit', 'btn-format-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
   'busy-text', 'toast', 'drop-overlay', 'dlg-sign', 'tab-draw', 'tab-import', 'panel-draw', 'panel-import',
   'sign-pad', 'btn-sign-clear', 'btn-sign-pick', 'file-sign', 'sign-import-preview', 'sign-remember', 'saved-sign',
@@ -340,6 +342,7 @@ function setMode(mode) {
   for (const node of el.annotLayer.children) node.tabIndex = mode === 'edit' ? 0 : -1;
   el.formLayer.inert = mode !== 'edit';
   document.dispatchEvent(new CustomEvent('modechange', { detail: { mode } }));
+  refreshImageHints();
 }
 const isEditing = () => state.mode === 'edit';
 
@@ -435,9 +438,8 @@ async function renderThumb(pageId, job) {
   const page = state.pages.find((p) => p.id === pageId);
   const li = thumbEls.get(pageId);
   if (!page || !li) { thumbRenders.delete(pageId); return; }
-  const src = state.sources.get(page.srcId);
   try {
-    const p = await src.pdf.getPage(page.srcIndex + 1);
+    const p = await displayPage(page);
     const base = p.getViewport({ scale: 1 });
     if (!page.size) { page.size = { w: base.width, h: base.height }; updateThumbAspect(li, page); }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -760,7 +762,7 @@ async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
   if (!page) return;
   const token = ++renderToken;
   const src = state.sources.get(page.srcId);
-  const p = await src.pdf.getPage(page.srcIndex + 1);
+  const p = await displayPage(page);
   if (token !== renderToken) return;
   const base = p.getViewport({ scale: 1 });
   page.size = { w: base.width, h: base.height };
@@ -780,7 +782,7 @@ async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
   mainTask = p.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp,
     annotationMode: withForm ? pdfjsLib.AnnotationMode.ENABLE_FORMS : pdfjsLib.AnnotationMode.ENABLE });
   try {
-    await Promise.all([mainTask.promise, withForm ? loadPageFields(page, p, base) : null]);
+    await Promise.all([mainTask.promise, withForm ? loadPageFields(page, base) : null]);
   } catch (err) {
     canvas.width = canvas.height = 0;
     if (err?.name !== 'RenderingCancelledException') reportError(new AppError('error.render', {}, err));
@@ -812,6 +814,7 @@ async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
   updateZoomUI();
   renderFormFields(page);
   renderAnnots();
+  if (page.images) renderImageHints(page); else refreshImageHints();
   document.dispatchEvent(new CustomEvent('pagerendered'));
 }
 
@@ -987,6 +990,7 @@ function makeAnnotEl(a) {
 }
 
 function annotAria(a) {
+  if (a.pdfImage) return t('image.aria');
   if (a.type === 'image') return t('annot.signatureAria');
   return t(a.type === 'date' ? 'annot.dateAria' : 'annot.textAria', { text: a.text });
 }
@@ -1083,6 +1087,7 @@ function addImageAnnot(imageId) {
 
 function select(id) {
   if (editing && editing !== id) stopEditing();
+  if (state.selected && state.selected !== id) dropUnchangedImage(state.selected);
   state.selected = id;
   for (const n of el.annotLayer.children) n.classList.toggle('selected', n.dataset.annotId === id);
   updateSelectionUI();
@@ -1237,6 +1242,7 @@ function positionCtxbar() {
     return;
   }
   el.btnAnnotEdit.hidden = a.type === 'image' || editing === a.id;
+  el.btnAnnotReplace.hidden = !a.pdfImage;
   bar.hidden = false;
   const host = bar.offsetParent.getBoundingClientRect();
   const stageR = el.stage.getBoundingClientRect();
@@ -1246,7 +1252,7 @@ function positionCtxbar() {
     bar.hidden = true;
     return;
   }
-  const gap = 14; // clears the selection outline and the resize handle
+  const gap = 20; // clears the selection outline and the resize handle
   const bw = bar.offsetWidth;
   const bh = bar.offsetHeight;
   let top = r.top - gap - bh;
@@ -1299,7 +1305,10 @@ function onAnnotMove(e) {
   if (!gesture || e.pointerId !== gesture.pointerId) return;
   const g = gesture;
   if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 6) return;
-  if (!g.moved) el.ctxbar.hidden = true;
+  if (!g.moved) {
+    el.ctxbar.hidden = true;
+    markImageChanged(g.a);
+  }
   g.moved = true;
   const dx = (e.clientX - g.sx) / viewScale;
   const dy = (e.clientY - g.sy) / viewScale;
@@ -1370,6 +1379,8 @@ function deleteSelected() {
     document.body.classList.remove('text-editing');
     el.stageInner.style.paddingBottom = '';
   }
+  const removed = page.annots.find((a) => a.id === id);
+  markImageChanged(removed); // an image of the PDF stays hidden: it is deleted
   page.annots = page.annots.filter((a) => a.id !== id);
   annotNode(id)?.remove();
   state.dirty = true;
@@ -1451,7 +1462,8 @@ async function deleteCurrentPage() {
     danger: true,
   });
   if (!ok) return;
-  state.pages.splice(state.current, 1);
+  const [removed] = state.pages.splice(state.current, 1);
+  removed?.override?.task.destroy();
   state.dirty = true;
   select(null);
   if (!state.pages.length) {
@@ -1468,6 +1480,7 @@ async function deleteCurrentPage() {
 
 function resetDocument() {
   for (const src of state.sources.values()) src.task.destroy();
+  for (const page of state.pages) page.override?.task.destroy();
   state.sources.clear();
   for (const img of state.images.values()) URL.revokeObjectURL(img.url);
   state.images.clear();
@@ -1478,6 +1491,225 @@ function resetDocument() {
   el.formLayer.replaceChildren();
   delete el.formLayer.dataset.pageId;
   showEditor();
+}
+
+// ---------------------------------------------------------------------------
+// Images already in the PDF: move, resize, replace, delete.
+// A page image is editable when it is painted once by the page content (not inside a form
+// XObject), axis-aligned and not covering most of the page (scans). While edited, the page
+// is shown from a one-page copy where the image is hidden; the export hides it the same way
+// and paints it again (original XObject, new matrix) or the replacement at the new place.
+// ---------------------------------------------------------------------------
+function libDocFor(src) {
+  src.libDoc ??= PDFDocument.load(src.bytes, { ignoreEncryption: true, updateMetadata: false });
+  return src.libDoc;
+}
+
+function streamBytes(obj) {
+  if (obj instanceof PDFRawStream) return decodePDFRawStream(obj).decode();
+  if (obj instanceof PDFStream) return obj.getContents();
+  return new Uint8Array();
+}
+
+function pageContentBytes(doc, node) {
+  const contents = node.Contents();
+  const parts = [];
+  if (contents instanceof PDFArray) {
+    for (let i = 0; i < contents.size(); i++) parts.push(streamBytes(doc.context.lookup(contents.get(i))));
+  } else if (contents) {
+    parts.push(streamBytes(contents));
+  }
+  const total = parts.reduce((n, p) => n + p.length + 1, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; out[at++] = 0x0a; }
+  return out;
+}
+
+async function detectPageImages(page) {
+  if (page.images) return page.images;
+  const src = state.sources.get(page.srcId);
+  try {
+    const doc = await libDocFor(src);
+    const node = doc.getPage(page.srcIndex).node;
+    const xobjects = node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+    const imageRefs = new Map(); // resource name -> object identity (several names may share one image)
+    for (const [key, value] of xobjects?.entries() ?? []) {
+      const obj = doc.context.lookup(value);
+      if (obj instanceof PDFStream && obj.dict.get(PDFName.of('Subtype'))?.toString() === '/Image') imageRefs.set(key.decodeText(), String(value));
+    }
+    const p = await src.pdf.getPage(page.srcIndex + 1);
+    const base = p.getViewport({ scale: 1 });
+    const [m0, m1, m2, m3, m4, m5] = base.transform;
+    const toVisual = (x, y) => [m0 * x + m2 * y + m4, m1 * x + m3 * y + m5];
+    const area = base.width * base.height;
+    const placements = scanXObjectPlacements(imageRefs.size ? pageContentBytes(doc, node) : new Uint8Array())
+      .filter((f) => imageRefs.has(f.name));
+    const uses = new Map();
+    for (const f of placements) uses.set(imageRefs.get(f.name), (uses.get(imageRefs.get(f.name)) || 0) + f.count);
+    page.images = placements
+      .filter((f) => uses.get(imageRefs.get(f.name)) === 1) // painted once on the page: safe to move alone
+      .map((f) => {
+        const user = placementBox(f.ctm);
+        const [ax, ay] = toVisual(user.x0, user.y0);
+        const [bx, by] = toVisual(user.x1, user.y1);
+        return { name: f.name, ctm: f.ctm, user, aligned: user.aligned,
+          x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) };
+      })
+      .filter((img) => img.aligned && img.w >= 8 && img.h >= 8 && img.w * img.h < area * 0.8);
+  } catch (err) {
+    console.warn('image detection', err);
+    page.images = [];
+  }
+  return page.images;
+}
+
+function pdfImageAnnot(page, name) {
+  return page.annots.find((a) => a.pdfImage?.name === name);
+}
+
+/** Dashed outlines on editable images (editing mode); a tap selects the image. */
+function renderImageHints(page) {
+  const layer = el.imageLayer;
+  layer.replaceChildren();
+  if (!page || !isEditing() || !page.images || el.page.dataset.pageId !== page.id) return;
+  for (const img of page.images) {
+    if (pdfImageAnnot(page, img.name) || page.hiddenImages?.has(img.name)) continue;
+    const hint = document.createElement('div');
+    hint.className = 'pdf-image-hint';
+    hint.setAttribute('role', 'button');
+    hint.tabIndex = 0;
+    hint.setAttribute('aria-label', t('image.hintAria'));
+    hint.style.left = `${img.x * viewScale}px`;
+    hint.style.top = `${img.y * viewScale}px`;
+    hint.style.width = `${img.w * viewScale}px`;
+    hint.style.height = `${img.h * viewScale}px`;
+    const pick = () => selectPdfImage(page, img).catch(reportError);
+    hint.addEventListener('click', pick);
+    hint.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    layer.append(hint);
+  }
+}
+
+async function refreshImageHints() {
+  const page = currentPage();
+  if (!page || !isEditing()) { el.imageLayer.replaceChildren(); return; }
+  await detectPageImages(page);
+  if (currentPage() === page) renderImageHints(page);
+}
+
+/** Show the image as a selectable object: a crop of the rendered page, exactly over the original. */
+async function selectPdfImage(page, img) {
+  const k = el.pageCanvas.width / parseFloat(el.page.style.width);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.w * viewScale * k));
+  c.height = Math.max(1, Math.round(img.h * viewScale * k));
+  c.getContext('2d').drawImage(el.pageCanvas, img.x * viewScale * k, img.y * viewScale * k, c.width, c.height, 0, 0, c.width, c.height);
+  const imageId = registerImage({ bytes: await canvasToPng(c), width: c.width, height: c.height });
+  c.width = c.height = 0;
+  const a = { id: uid('a'), type: 'image', imageId, x: img.x, y: img.y, w: img.w, h: img.h,
+    pdfImage: { name: img.name, ctm: img.ctm, user: img.user, changed: false, replaced: false } };
+  page.annots.push(a);
+  el.annotLayer.append(makeAnnotEl(a));
+  select(a.id);
+  renderImageHints(page);
+}
+
+/** First real change (move, resize, replace, delete): hide the original under the object. */
+function markImageChanged(a) {
+  if (!a?.pdfImage || a.pdfImage.changed) return;
+  a.pdfImage.changed = true;
+  const page = state.pages.find((p) => p.annots.includes(a)) || currentPage();
+  page.hiddenImages ??= new Set();
+  page.hiddenImages.add(a.pdfImage.name);
+  state.dirty = true;
+  refreshPageBackground(page).catch(reportError);
+}
+
+/** An image only selected (never changed) is dropped on deselection: the page stays as it was. */
+function dropUnchangedImage(id) {
+  const page = currentPage();
+  const a = page?.annots.find((x) => x.id === id);
+  if (!a?.pdfImage || a.pdfImage.changed) return;
+  page.annots = page.annots.filter((x) => x !== a);
+  annotNode(a.id)?.remove();
+  const img = state.images.get(a.imageId);
+  if (img) { URL.revokeObjectURL(img.url); state.images.delete(a.imageId); }
+  renderImageHints(page);
+}
+
+/** Replace page resources so that `names` paint nothing; returns the original XObject refs. */
+function hideXObjects(doc, pdfPage, names) {
+  const ctx = doc.context;
+  const node = pdfPage.node;
+  const resources = (node.Resources() || ctx.obj({})).clone(ctx);
+  const xobjects = (resources.lookupMaybe(PDFName.of('XObject'), PDFDict) || ctx.obj({})).clone(ctx);
+  const empty = ctx.register(ctx.formXObject([], { BBox: [0, 0, 0, 0] }));
+  const originals = new Map();
+  for (const name of names) {
+    const key = PDFName.of(name);
+    if (!xobjects.has(key)) continue;
+    originals.set(name, xobjects.get(key));
+    xobjects.set(key, empty);
+  }
+  resources.set(PDFName.of('XObject'), xobjects);
+  node.set(PDFName.of('Resources'), resources); // own copy: other pages sharing resources keep theirs
+  return originals;
+}
+
+const backgroundJobs = new Map(); // pageId -> version
+async function refreshPageBackground(page) {
+  const version = (backgroundJobs.get(page.id) || 0) + 1;
+  backgroundJobs.set(page.id, version);
+  const src = state.sources.get(page.srcId);
+  const doc = await libDocFor(src);
+  const one = await PDFDocument.create({ updateMetadata: false });
+  const [copy] = await one.copyPages(doc, [page.srcIndex]);
+  one.addPage(copy);
+  hideXObjects(one, copy, page.hiddenImages);
+  if (src.form.fields) {
+    // Field widgets stay live inputs over the page: keep them off the background too.
+    const annots = copy.node.Annots();
+    if (annots) {
+      const keep = [];
+      for (let i = 0; i < annots.size(); i++) {
+        const dict = one.context.lookupMaybe(annots.get(i), PDFDict);
+        if (dict?.get(PDFName.of('Subtype'))?.toString() !== '/Widget') keep.push(annots.get(i));
+      }
+      copy.node.set(PDFName.of('Annots'), one.context.obj(keep));
+    }
+  }
+  const bytes = await one.save({ updateFieldAppearances: false });
+  if (backgroundJobs.get(page.id) !== version) return;
+  const task = pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: bytes });
+  const pdf = await task.promise;
+  if (backgroundJobs.get(page.id) !== version || !state.pages.includes(page)) { task.destroy(); return; }
+  page.override?.task.destroy();
+  page.override = { pdf, task };
+  if (currentPage() === page) await renderCurrent({ keepScroll: true });
+  releaseThumb(page.id);
+  queueThumb(page.id);
+}
+
+/** pdf.js page to display: the edited background when an image was changed, else the source. */
+function displayPage(page) {
+  if (page.override) return page.override.pdf.getPage(1);
+  return state.sources.get(page.srcId).pdf.getPage(page.srcIndex + 1);
+}
+
+async function replaceSelectedImage(file) {
+  const a = findAnnot(state.selected);
+  if (!a?.pdfImage) return;
+  const img = await normalizeImage(file);
+  const old = state.images.get(a.imageId);
+  if (old) { URL.revokeObjectURL(old.url); state.images.delete(a.imageId); }
+  a.imageId = registerImage(img);
+  a.h = (a.w * img.height) / img.width; // keep the width, follow the new proportions
+  a.pdfImage.replaced = true;
+  clampAnnot(a);
+  annotNode(a.id).replaceWith(makeAnnotEl(a));
+  select(a.id);
+  markImageChanged(a);
 }
 
 // ---------------------------------------------------------------------------
@@ -1498,8 +1730,9 @@ function noticeForms(srcIds) {
   else if (forms.some((f) => f.fields) && !isEditing()) toast(t('form.detected'), { duration: 6000 });
 }
 
-async function loadPageFields(page, p, base) {
+async function loadPageFields(page, base) {
   if (page.fields) return page.fields;
+  const p = await state.sources.get(page.srcId).pdf.getPage(page.srcIndex + 1); // widgets of the source page
   const annots = await p.getAnnotations({ intent: 'display' });
   page.fields = annots
     .filter((a) => a.annotationType === WIDGET && a.fieldName && !a.hidden && !a.pushButton
@@ -1828,11 +2061,23 @@ async function exportPdf() {
     }
     for (const page of state.pages) {
       const p = out.addPage(copied.get(`${page.srcId}:${page.srcIndex}`));
-      if (!page.annots.length) continue;
+      if (!page.annots.length && !page.hiddenImages?.size) continue;
       const rotation = normalizeRotation(p.getRotation().angle);
       const box = p.getCropBox();
+      const originals = page.hiddenImages?.size ? hideXObjects(out, p, page.hiddenImages) : null;
       for (const a of page.annots) {
-        if (a.type === 'image') {
+        if (a.pdfImage && !a.pdfImage.changed) continue; // only selected: the page keeps it as is
+        if (a.pdfImage && !a.pdfImage.replaced) {
+          // Same image object, painted at the new place and size.
+          const ref = originals?.get(a.pdfImage.name);
+          if (!ref) continue;
+          const c1 = visualToPdf(a.x, a.y, rotation, box);
+          const c2 = visualToPdf(a.x + a.w, a.y + a.h, rotation, box);
+          const to = { x0: Math.min(c1.x, c2.x), y0: Math.min(c1.y, c2.y), x1: Math.max(c1.x, c2.x), y1: Math.max(c1.y, c2.y) };
+          const m = movedMatrix(a.pdfImage.ctm, a.pdfImage.user, to);
+          const key = p.node.newXObject('PdfImage', ref);
+          p.pushOperators(pushGraphicsState(), concatTransformationMatrix(...m), drawObject(key), popGraphicsState());
+        } else if (a.type === 'image') {
           let image = embedded.get(a.imageId);
           if (!image) {
             image = await out.embedPng(state.images.get(a.imageId).bytes);
@@ -2181,6 +2426,12 @@ onPress(el.btnItalic, () => applyFormat((a) => ({ italic: !a.italic })));
 onPress(el.btnAnnotDelete, deleteSelected);
 onPress(el.btnAnnotDone, () => select(null));
 onPress(el.btnFormatDone, () => select(null));
+el.btnAnnotReplace.addEventListener('click', () => el.fileImage.click());
+el.fileImage.addEventListener('change', () => {
+  const file = el.fileImage.files[0];
+  el.fileImage.value = '';
+  if (file) replaceSelectedImage(file).catch(reportError);
+});
 
 // Reading mode: the Edit button slides away while scrolling down, comes back on scroll up or
 // after a short pause. The contextual bar follows its object.
