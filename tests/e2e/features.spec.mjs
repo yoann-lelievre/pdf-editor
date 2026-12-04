@@ -82,6 +82,7 @@ test('4b. a quick swipe on the thumbnails scrolls instead of moving pages', asyn
 
 test('4c. reorder pages with the mouse', async ({ app: { page } }) => {
   await openPdf(page, 'multi.pdf');
+  await expect.poll(() => page.locator('#thumbs canvas').count()).toBe(4); // layout settled
   const thumbs = page.locator('#thumbs .thumb');
   const from = await center(thumbs.nth(3));
   const first = await thumbs.nth(0).boundingBox();

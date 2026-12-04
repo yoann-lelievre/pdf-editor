@@ -221,8 +221,28 @@ async function openFiles(files, { append }) {
     showEditor();
     rebuildThumbs();
     await renderCurrent();
+    prefetchSizes(newPages);
   } finally {
     busy(null);
+  }
+}
+
+/**
+ * Read every page size in the background so thumbnail placeholders get their final
+ * aspect ratio early: the strip no longer shifts under the finger while reordering.
+ */
+async function prefetchSizes(pages) {
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    if (page.size || !state.sources.has(page.srcId)) continue;
+    try {
+      await pageSize(page);
+    } catch {
+      continue; // source closed meanwhile
+    }
+    const li = thumbEls.get(page.id);
+    if (li) updateThumbAspect(li, page);
+    if (i % 20 === 19) await new Promise((r) => setTimeout(r, 0)); // keep the UI responsive
   }
 }
 
