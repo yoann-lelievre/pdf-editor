@@ -1,6 +1,9 @@
 // PDF editor — runs fully in the browser. No network access besides the app's own static files.
 import * as pdfjsLib from './vendor/pdfjs/pdf.min.mjs';
-import { PDFDocument, StandardFonts, degrees, rgb } from './vendor/pdf-lib/pdf-lib.esm.min.js';
+import {
+  PDFDocument, StandardFonts, degrees, rgb, PDFName, PDFDict, PDFArray, PDFString, PDFHexString, PDFObjectCopier,
+  PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList,
+} from './vendor/pdf-lib/pdf-lib.esm.min.js';
 import { visualToPdf, normalizeRotation, unsupportedChars } from './geometry.js';
 import { t, detectLanguage, setLanguage, getLanguage, formatDate, applyTranslations } from './i18n.js';
 
@@ -56,7 +59,7 @@ for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-lay
   'btn-prev', 'btn-next', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
   'toolbar', 'formatbar', 'fmt-text', 'btn-bold', 'btn-italic', 'btn-color', 'color-menu', 'color-swatch',
   'btn-align', 'align-menu', 'align-icon', 'stage-inner', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
-  'btn-annot-done', 'ctxbar', 'btn-annot-edit', 'btn-format-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
+  'btn-annot-done', 'form-layer', 'dlg-save', 'save-form-options', 'save-form-flatten', 'ctxbar', 'btn-annot-edit', 'btn-format-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
   'busy-text', 'toast', 'drop-overlay', 'dlg-sign', 'tab-draw', 'tab-import', 'panel-draw', 'panel-import',
   'sign-pad', 'btn-sign-clear', 'btn-sign-pick', 'file-sign', 'sign-import-preview', 'sign-remember', 'saved-sign',
   'saved-sign-img', 'btn-sign-use-saved', 'btn-sign-forget', 'btn-sign-cancel', 'btn-sign-apply',
@@ -139,7 +142,7 @@ async function loadSource(file) {
     if (err?.name === 'PasswordException') throw new AppError('error.encrypted', { name: file.name });
     throw new AppError('error.openFailed', { name: file.name }, err);
   }
-  const src = { id: uid('s'), name: file.name, bytes, pdf, task };
+  const src = { id: uid('s'), name: file.name, bytes, pdf, task, form: await readFormInfo(pdf), values: new Map() };
   state.sources.set(src.id, src);
   const pages = [];
   for (let i = 0; i < pdf.numPages; i++) {
@@ -228,6 +231,7 @@ async function openFiles(files, { append }) {
     rebuildThumbs();
     await renderCurrent();
     prefetchSizes(newPages);
+    noticeForms(loadedSources);
   } finally {
     busy(null);
   }
@@ -272,6 +276,7 @@ function setMode(mode) {
   el.btnMode.setAttribute('aria-pressed', String(mode === 'edit'));
   el.btnMode.setAttribute('aria-label', t(mode === 'edit' ? 'mode.read.aria' : 'mode.edit.aria'));
   for (const node of el.annotLayer.children) node.tabIndex = mode === 'edit' ? 0 : -1;
+  el.formLayer.inert = mode !== 'edit';
   document.dispatchEvent(new CustomEvent('modechange', { detail: { mode } }));
 }
 const isEditing = () => state.mode === 'edit';
@@ -708,9 +713,12 @@ async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.floor(vp.width);
   canvas.height = Math.floor(vp.height);
-  mainTask = p.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp });
+  // Form widgets are drawn as live inputs over the page, not on the canvas.
+  const withForm = src.form.fields;
+  mainTask = p.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp,
+    annotationMode: withForm ? pdfjsLib.AnnotationMode.ENABLE_FORMS : pdfjsLib.AnnotationMode.ENABLE });
   try {
-    await mainTask.promise;
+    await Promise.all([mainTask.promise, withForm ? loadPageFields(page, p, base) : null]);
   } catch (err) {
     canvas.width = canvas.height = 0;
     if (err?.name !== 'RenderingCancelledException') reportError(new AppError('error.render', {}, err));
@@ -740,6 +748,7 @@ async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
     el.stage.scrollLeft = (el.stage.scrollWidth - el.stage.clientWidth) / 2;
   }
   updateZoomUI();
+  renderFormFields(page);
   renderAnnots();
   document.dispatchEvent(new CustomEvent('pagerendered'));
 }
@@ -1404,7 +1413,267 @@ function resetDocument() {
   state.current = 0;
   state.dirty = false;
   el.annotLayer.replaceChildren();
+  el.formLayer.replaceChildren();
+  delete el.formLayer.dataset.pageId;
   showEditor();
+}
+
+// ---------------------------------------------------------------------------
+// AcroForm fields: native inputs laid over the page (text, checkbox, radio, choice).
+// Values live in src.values (field name -> value) until export; the source bytes never change.
+// ---------------------------------------------------------------------------
+const WIDGET = pdfjsLib.AnnotationType.WIDGET;
+
+async function readFormInfo(pdf) {
+  const meta = await pdf.getMetadata().catch(() => null);
+  return { fields: !!meta?.info?.IsAcroFormPresent, xfa: !!meta?.info?.IsXFAPresent };
+}
+
+function noticeForms(srcIds) {
+  const forms = srcIds.map((id) => state.sources.get(id)?.form).filter(Boolean);
+  if (forms.some((f) => f.xfa && !f.fields)) toast(t('form.xfaPure'), { error: true, duration: 10000 });
+  else if (forms.some((f) => f.xfa)) toast(t('form.xfaHybrid'), { duration: 8000 });
+  else if (forms.some((f) => f.fields) && !isEditing()) toast(t('form.detected'), { duration: 6000 });
+}
+
+async function loadPageFields(page, p, base) {
+  if (page.fields) return page.fields;
+  const annots = await p.getAnnotations({ intent: 'display' });
+  page.fields = annots
+    .filter((a) => a.annotationType === WIDGET && a.fieldName && !a.hidden && !a.pushButton
+      && ['Tx', 'Btn', 'Ch'].includes(a.fieldType))
+    .map((a) => {
+      // PDF user space -> visual pt (top-left origin), through the page's own viewport transform.
+      const [m0, m1, m2, m3, m4, m5] = base.transform;
+      const pt = (x, y) => [m0 * x + m2 * y + m4, m1 * x + m3 * y + m5];
+      const [x1, y1] = pt(a.rect[0], a.rect[1]);
+      const [x2, y2] = pt(a.rect[2], a.rect[3]);
+      let initial = a.fieldValue;
+      if (a.fieldType === 'Ch') initial = Array.isArray(initial) ? (initial[0] ?? '') : (initial ?? '');
+      else if (a.fieldType === 'Btn') initial = initial ?? 'Off';
+      else initial = initial ?? '';
+      return {
+        id: a.id, name: a.fieldName, type: a.fieldType, initial,
+        kind: a.fieldType === 'Tx' ? (a.multiLine ? 'textarea' : 'text')
+          : a.fieldType === 'Ch' ? 'choice' : a.checkBox ? 'checkbox' : 'radio',
+        readOnly: !!a.readOnly, maxLen: a.maxLen || 0, label: a.alternativeText || a.fieldName,
+        exportValue: a.exportValue, buttonValue: a.buttonValue, options: a.options || [],
+        fontSize: a.defaultAppearanceData?.fontSize || 0,
+        x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1),
+      };
+    });
+  return page.fields;
+}
+
+function fieldValue(src, f) {
+  return src.values.has(f.name) ? src.values.get(f.name) : f.initial;
+}
+
+function setFieldValue(src, f, value, origin) {
+  src.values.set(f.name, value);
+  state.dirty = true;
+  // Other widgets of the same field on this page show the same value.
+  for (const node of el.formLayer.children) {
+    if (node === origin || node.field.name !== f.name) continue;
+    syncField(node, src);
+  }
+}
+
+function syncField(node, src) {
+  const f = node.field;
+  const input = node.querySelector('input, textarea, select');
+  const v = fieldValue(src, f);
+  if (f.kind === 'checkbox') input.checked = v !== 'Off' && v !== '';
+  else if (f.kind === 'radio') input.checked = v === f.buttonValue;
+  else if (input.value !== v) input.value = v;
+  if (f.type !== 'Btn') {
+    const bad = unsupportedChars(String(v)).length > 0;
+    node.classList.toggle('invalid', bad);
+    input.setAttribute('aria-invalid', String(bad));
+  }
+}
+
+function makeField(src, f) {
+  const node = document.createElement(f.kind === 'checkbox' || f.kind === 'radio' ? 'label' : 'div');
+  node.className = `form-field ff-${f.kind}`;
+  node.field = f;
+  let input;
+  if (f.kind === 'textarea') {
+    input = document.createElement('textarea');
+  } else if (f.kind === 'choice') {
+    input = document.createElement('select');
+    const values = f.options.map((o) => o.exportValue);
+    if (!values.includes(fieldValue(src, f))) input.append(new Option('', ''));
+    for (const o of f.options) input.append(new Option(o.displayValue ?? o.exportValue, o.exportValue));
+  } else {
+    input = document.createElement('input');
+    input.type = f.kind;
+    if (f.kind === 'radio') input.name = `ff-${src.id}-${f.name}`;
+  }
+  if (f.kind === 'text' || f.kind === 'textarea') {
+    if (f.maxLen) input.maxLength = f.maxLen;
+    input.readOnly = f.readOnly;
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+  } else {
+    input.disabled = f.readOnly;
+  }
+  node.classList.toggle('readonly', f.readOnly);
+  input.setAttribute('aria-label', t('form.fieldAria', { name: f.label }));
+  const onChange = () => {
+    let v;
+    if (f.kind === 'checkbox') v = input.checked ? (f.exportValue || 'Yes') : 'Off';
+    else if (f.kind === 'radio') v = f.buttonValue;
+    else v = input.value;
+    setFieldValue(src, f, v, node);
+    syncField(node, src);
+  };
+  input.addEventListener(f.kind === 'text' || f.kind === 'textarea' ? 'input' : 'change', onChange);
+  node.append(input);
+  syncField(node, src);
+  return node;
+}
+
+function layoutField(node) {
+  const f = node.field;
+  node.style.left = `${f.x * viewScale}px`;
+  node.style.top = `${f.y * viewScale}px`;
+  node.style.width = `${f.w * viewScale}px`;
+  node.style.height = `${f.h * viewScale}px`;
+  // Auto size (0) or a size too big for the box: fit the box like PDF readers do.
+  const auto = f.kind === 'textarea' ? Math.min(12, f.h * 0.6) : f.h * 0.65;
+  const size = f.fontSize && f.fontSize <= f.h * 0.9 ? f.fontSize : auto;
+  node.style.fontSize = `${size * viewScale}px`;
+}
+
+function renderFormFields(page) {
+  const layer = el.formLayer;
+  const src = state.sources.get(page.srcId);
+  if (layer.dataset.pageId !== page.id) {
+    layer.replaceChildren(...(page.fields || []).map((f) => makeField(src, f)));
+    layer.dataset.pageId = page.id;
+  }
+  for (const node of layer.children) layoutField(node);
+  layer.inert = !isEditing();
+}
+
+/** Write the values typed in the app into the source form (pdf-lib), before copying its pages. */
+function fillSourceForm(doc, src, flatten) {
+  const form = doc.getForm(); // also drops any XFA part, so readers show the AcroForm values
+  const font = doc.embedStandardFont(StandardFonts.Helvetica);
+  for (const [name, value] of src.values) {
+    let field;
+    try { field = form.getField(name); } catch { continue; }
+    if (field instanceof PDFTextField) {
+      const bad = unsupportedChars(value);
+      if (bad.length) throw new AppError('error.unsupportedCharsField', { name, chars: bad.join(' ') });
+      field.setText(value || undefined);
+    } else if (field instanceof PDFCheckBox) {
+      if (value && value !== 'Off') field.check(); else field.uncheck();
+    } else if (field instanceof PDFRadioGroup) {
+      if (value && value !== 'Off') field.select(value); else field.clear();
+    } else if (field instanceof PDFDropdown || field instanceof PDFOptionList) {
+      if (value) field.select(value); else field.clear();
+    }
+  }
+  try {
+    if (flatten) form.flatten({ updateFieldAppearances: true });
+    else form.updateFieldAppearances(font);
+  } catch (err) {
+    throw new AppError('error.formFailed', { name: src.name }, err);
+  }
+  // Widget /P back-pointers would drag pages that are not exported into the copy.
+  for (const p of doc.getPages()) {
+    const annots = p.node.Annots();
+    if (!annots) continue;
+    for (let i = 0; i < annots.size(); i++) annots.lookupMaybe(i, PDFDict)?.delete(PDFName.of('P'));
+  }
+}
+
+/**
+ * Keep the copy fillable: register the root fields of the exported widgets in a new AcroForm,
+ * dropping widgets of removed pages and renaming fields whose names collide between merged files.
+ */
+function rebuildAcroForm(out, formDocs) {
+  const ctx = out.context;
+  const kept = new Set();
+  for (const p of out.getPages()) {
+    const annots = p.node.Annots();
+    if (!annots) continue;
+    for (let i = 0; i < annots.size(); i++) {
+      const ref = annots.get(i);
+      const dict = ctx.lookupMaybe(ref, PDFDict);
+      if (dict?.get(PDFName.of('Subtype'))?.toString() === '/Widget') kept.add(ref.toString());
+    }
+  }
+  if (!kept.size) return;
+  const roots = new Map();
+  for (const p of out.getPages()) {
+    const annots = p.node.Annots();
+    if (!annots) continue;
+    for (let i = 0; i < annots.size(); i++) {
+      let ref = annots.get(i);
+      if (!kept.has(ref.toString())) continue;
+      let dict = ctx.lookup(ref, PDFDict);
+      while (dict.get(PDFName.of('Parent'))) {
+        ref = dict.get(PDFName.of('Parent'));
+        dict = ctx.lookup(ref, PDFDict);
+      }
+      roots.set(ref.toString(), ref);
+    }
+  }
+  const prune = (dict) => {
+    const kids = dict.lookupMaybe(PDFName.of('Kids'), PDFArray);
+    if (!kids) return true;
+    const keep = [];
+    for (let i = 0; i < kids.size(); i++) {
+      const ref = kids.get(i);
+      const kid = ctx.lookupMaybe(ref, PDFDict);
+      if (!kid) continue;
+      const isWidget = kid.get(PDFName.of('Subtype'))?.toString() === '/Widget';
+      if (isWidget ? kept.has(ref.toString()) : prune(kid)) keep.push(ref);
+    }
+    dict.set(PDFName.of('Kids'), ctx.obj(keep));
+    return keep.length > 0;
+  };
+  const names = new Map();
+  const fields = [];
+  for (const ref of roots.values()) {
+    const dict = ctx.lookup(ref, PDFDict);
+    prune(dict);
+    const title = dict.lookupMaybe(PDFName.of('T'), PDFString, PDFHexString)?.decodeText() ?? '';
+    const n = (names.get(title) || 0) + 1;
+    names.set(title, n);
+    if (n > 1) dict.set(PDFName.of('T'), PDFHexString.fromText(`${title} (${n})`));
+    fields.push(ref);
+  }
+  const acro = ctx.obj({ Fields: fields });
+  // Default appearance and resources of the first source form, for fields relying on them.
+  const first = formDocs[0]?.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
+  if (first) {
+    const copier = PDFObjectCopier.for(formDocs[0].context, ctx);
+    for (const key of ['DA', 'DR', 'Q']) {
+      const v = first.get(PDFName.of(key));
+      if (v) acro.set(PDFName.of(key), copier.copy(v));
+    }
+  }
+  out.catalog.set(PDFName.of('AcroForm'), ctx.register(acro));
+}
+
+/** Ask how to save when the copy contains a form; resolves to { flatten } or null if cancelled. */
+function saveOptionsDialog({ hasForm }) {
+  if (!hasForm) return Promise.resolve({ flatten: false });
+  return new Promise((resolve) => {
+    el.saveFormOptions.hidden = !hasForm;
+    const onClose = () => {
+      el.dlgSave.removeEventListener('close', onClose);
+      if (el.dlgSave.returnValue !== 'save') return resolve(null);
+      resolve({ flatten: el.saveFormFlatten.checked });
+    };
+    el.dlgSave.returnValue = '';
+    el.dlgSave.addEventListener('close', onClose);
+    el.dlgSave.showModal();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1423,9 +1692,13 @@ async function exportPdf() {
       }
     }
   }
+  const hasForm = state.pages.some((p) => state.sources.get(p.srcId).form.fields);
+  const options = await saveOptionsDialog({ hasForm });
+  if (!options) return;
   busy('busy.saving');
   try {
     const out = await PDFDocument.create();
+    const formDocs = [];
     const fonts = new Map();
     const fontFor = async (a) => {
       const name = a.bold
@@ -1445,6 +1718,10 @@ async function exportPdf() {
         doc = await PDFDocument.load(src.bytes.slice(), { ignoreEncryption: true, updateMetadata: false });
       } catch (err) {
         throw new AppError('error.exportSource', { name: src.name }, err);
+      }
+      if (src.form.fields) {
+        fillSourceForm(doc, src, options.flatten);
+        if (!options.flatten) formDocs.push(doc);
       }
       const pages = await out.copyPages(doc, indices);
       indices.forEach((idx, i) => copied.set(`${src.id}:${idx}`, pages[i]));
@@ -1479,6 +1756,7 @@ async function exportPdf() {
         }
       }
     }
+    if (formDocs.length) rebuildAcroForm(out, formDocs);
     out.setProducer('pdf-editor');
     out.setModificationDate(new Date());
     const bytes = await out.save();
@@ -1952,7 +2230,7 @@ function swallowGhostClick(x, y) {
 const closeZoomMenu = setupMenu(el.btnZoom, el.zoomMenu);
 const formatMenus = [setupMenu(el.btnColor, el.colorMenu), setupMenu(el.btnAlign, el.alignMenu)];
 function closeFormatMenus() { for (const close of formatMenus) close(); }
-buildFormatMenus();
+// Format menus are built on 'langchange' (fired once the dictionaries are loaded).
 onPress(el.btnZoomIn, () => zoomBy(ZOOM_STEP));
 onPress(el.btnZoomOut, () => zoomBy(1 / ZOOM_STEP));
 onPress(el.btnZoomWidth, () => { setZoom({ mode: 'width' }); closeZoomMenu(); });

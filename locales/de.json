@@ -126,5 +126,17 @@
   "align.left": "Linksbündig",
   "align.center": "Zentriert",
   "align.right": "Rechtsbündig",
-  "selection.edit": "Text bearbeiten"
+  "selection.edit": "Text bearbeiten",
+  "save.title": "Kopie speichern",
+  "save.form.legend": "Formular",
+  "save.form.keep": "Formular ausfüllbar lassen",
+  "save.form.keepHint": "Die Felder bleiben in anderen PDF-Programmen ausfüllbar.",
+  "save.form.flatten": "Formular reduzieren",
+  "save.form.flattenHint": "Die Antworten werden fester Inhalt und sind nicht mehr änderbar.",
+  "form.detected": "Dieses Dokument enthält ein Formular. Tippen Sie auf „Bearbeiten“, um es auszufüllen.",
+  "form.xfaHybrid": "XFA-Formular (Adobe LiveCycle): Hier werden nur die Standardfelder ausgefüllt, der XFA-Teil wird aus der Kopie entfernt.",
+  "form.xfaPure": "XFA-Formular (Adobe LiveCycle) wird nicht unterstützt: Die Felder können hier nicht ausgefüllt werden. Öffnen Sie es in Adobe Acrobat Reader.",
+  "form.fieldAria": "Feld „{name}“",
+  "error.unsupportedCharsField": "Nicht unterstützte Zeichen im Feld „{name}“: {chars}",
+  "error.formFailed": "Das Formular von „{name}“ konnte nicht gespeichert werden."
 }

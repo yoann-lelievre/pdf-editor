@@ -126,5 +126,17 @@
   "align.left": "Align left",
   "align.center": "Centre",
   "align.right": "Align right",
-  "selection.edit": "Edit text"
+  "selection.edit": "Edit text",
+  "save.title": "Save a copy",
+  "save.form.legend": "Form",
+  "save.form.keep": "Keep the form fillable",
+  "save.form.keepHint": "Fields can still be filled in another PDF reader.",
+  "save.form.flatten": "Flatten the form",
+  "save.form.flattenHint": "Answers become fixed content that can no longer be edited.",
+  "form.detected": "This document contains a form. Tap “Edit” to fill it in.",
+  "form.xfaHybrid": "XFA form (Adobe LiveCycle): only its standard fields are filled here, and the XFA part is removed from the copy.",
+  "form.xfaPure": "XFA form (Adobe LiveCycle) not supported: its fields cannot be filled here. Open it in Adobe Acrobat Reader.",
+  "form.fieldAria": "Field “{name}”",
+  "error.unsupportedCharsField": "Unsupported characters in the field “{name}”: {chars}",
+  "error.formFailed": "The form of “{name}” could not be saved."
 }

@@ -122,6 +122,7 @@
           <div class="stage-inner" id="stage-inner">
             <div class="page" id="page">
               <canvas id="page-canvas"></canvas>
+              <div class="form-layer" id="form-layer"></div>
               <div class="annot-layer" id="annot-layer"></div>
             </div>
           </div>
@@ -159,6 +160,27 @@
       </div>
     </section>
   </main>
+
+  <dialog id="dlg-save" class="dialog" aria-labelledby="save-title">
+    <form method="dialog" id="save-form">
+      <h2 id="save-title" data-i18n="save.title"></h2>
+      <fieldset class="choices" id="save-form-options">
+        <legend data-i18n="save.form.legend"></legend>
+        <label class="choice">
+          <input type="radio" name="form-mode" value="keep" id="save-form-keep" checked>
+          <span><strong data-i18n="save.form.keep"></strong><small data-i18n="save.form.keepHint"></small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="form-mode" value="flatten" id="save-form-flatten">
+          <span><strong data-i18n="save.form.flatten"></strong><small data-i18n="save.form.flattenHint"></small></span>
+        </label>
+      </fieldset>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn" id="save-cancel" data-i18n="common.cancel" formnovalidate></button>
+        <button type="submit" value="save" class="btn primary" id="save-ok" data-i18n="action.save"></button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="dlg-confirm" class="dialog">
     <form method="dialog">

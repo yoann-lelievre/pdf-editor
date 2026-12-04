@@ -79,8 +79,15 @@ export const center = async (locator) => {
 };
 
 /** Click Save and return the downloaded copy. */
-export async function save(page) {
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
+export async function save(page, { form = null } = {}) {
+  const [download] = await Promise.all([page.waitForEvent('download'), (async () => {
+    await page.click('#btn-save');
+    if (form) {
+      await expect(page.locator('#dlg-save')).toBeVisible();
+      await page.locator(form === 'flatten' ? '#save-form-flatten' : '#save-form-keep').check();
+      await page.click('#save-ok');
+    }
+  })()]);
   const path = await download.path();
   return { name: download.suggestedFilename(), path, bytes: new Uint8Array(await readFile(path)) };
 }

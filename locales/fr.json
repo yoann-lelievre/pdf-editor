@@ -126,5 +126,17 @@
   "align.left": "Aligner à gauche",
   "align.center": "Centrer",
   "align.right": "Aligner à droite",
-  "selection.edit": "Modifier le texte"
+  "selection.edit": "Modifier le texte",
+  "save.title": "Enregistrer une copie",
+  "save.form.legend": "Formulaire",
+  "save.form.keep": "Garder le formulaire modifiable",
+  "save.form.keepHint": "Les champs restent remplissables dans un autre lecteur PDF.",
+  "save.form.flatten": "Aplatir le formulaire",
+  "save.form.flattenHint": "Les réponses deviennent du contenu fixe, plus modifiable.",
+  "form.detected": "Ce document contient un formulaire. Touchez « Éditer » pour le remplir.",
+  "form.xfaHybrid": "Formulaire XFA (Adobe LiveCycle) : seuls ses champs standard sont remplis ici, et la partie XFA est retirée de la copie.",
+  "form.xfaPure": "Formulaire XFA (Adobe LiveCycle) non pris en charge : ses champs ne peuvent pas être remplis ici. Ouvrez-le dans Adobe Acrobat Reader.",
+  "form.fieldAria": "Champ « {name} »",
+  "error.unsupportedCharsField": "Caractères non pris en charge dans le champ « {name} » : {chars}",
+  "error.formFailed": "Le formulaire de « {name} » n’a pas pu être enregistré."
 }

@@ -1,5 +1,5 @@
 // Generates test PDFs (sizes, rotations, crop boxes) and a PNG signature into tests/fixtures/generated/.
-import { PDFDocument, StandardFonts, degrees, rgb } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, StandardFonts, degrees, rgb } from '@cantoo/pdf-lib';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 import { join, dirname } from 'node:path';
@@ -55,6 +55,49 @@ function png(width, height, pixel) {
     chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/** AcroForm on two pages: every field kind the app supports, plus read-only and maxLen. */
+async function formPdf({ xfa = false } = {}) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const p1 = doc.addPage([595, 842]);
+  const p2 = doc.addPage([595, 842]);
+  p1.drawText('FORM P1', { x: 40, y: 800, size: 18, font });
+  p2.drawText('FORM P2', { x: 40, y: 800, size: 18, font });
+  const form = doc.getForm();
+  const name = form.createTextField('name');
+  name.setMaxLength(10);
+  name.addToPage(p1, { x: 60, y: 700, width: 220, height: 24 });
+  const notes = form.createTextField('notes');
+  notes.enableMultiline();
+  notes.addToPage(p1, { x: 60, y: 560, width: 300, height: 100 });
+  const ref = form.createTextField('ref');
+  ref.setText('R-42');
+  ref.enableReadOnly();
+  ref.addToPage(p1, { x: 320, y: 700, width: 120, height: 24 });
+  form.createCheckBox('agree').addToPage(p1, { x: 60, y: 500, width: 20, height: 20 });
+  const choice = form.createRadioGroup('choice');
+  ['a', 'b', 'c'].forEach((v, i) => choice.addOptionToPage(v, p1, { x: 60 + i * 60, y: 440, width: 20, height: 20 }));
+  const country = form.createDropdown('country');
+  country.setOptions(['France', 'Deutschland', 'Other']);
+  country.addToPage(p1, { x: 60, y: 380, width: 200, height: 24 });
+  form.createTextField('page2').addToPage(p2, { x: 60, y: 700, width: 220, height: 24 });
+  form.updateFieldAppearances();
+  if (xfa) {
+    const stream = doc.context.stream('<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"></xdp:xdp>');
+    form.acroForm.dict.set(PDFName.of('XFA'), doc.context.register(stream));
+  }
+  return doc.save({ updateFieldAppearances: false }); // saving with appearances would drop the XFA
+}
+
+/** XFA only (Adobe LiveCycle): no AcroForm field to fill. */
+async function pureXfaPdf() {
+  const doc = await PDFDocument.create();
+  doc.addPage([595, 842]);
+  const stream = doc.context.register(doc.context.stream('<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"></xdp:xdp>'));
+  doc.catalog.set(PDFName.of('AcroForm'), doc.context.obj({ Fields: [], XFA: stream }));
+  return doc.save();
+}
+
 export async function makeFixtures() {
   await mkdir(OUT, { recursive: true });
   await writeFile(join(OUT, 'multi.pdf'), await labelled(MULTI));
@@ -70,6 +113,9 @@ export async function makeFixtures() {
     return Math.abs(y - wave) < 4 ? [20, 20, 120, 255] : [0, 0, 0, 0];
   }));
   await writeFile(join(OUT, 'not-a-pdf.pdf'), 'hello, I am not a PDF');
+  await writeFile(join(OUT, 'form.pdf'), await formPdf());
+  await writeFile(join(OUT, 'xfa-hybrid.pdf'), await formPdf({ xfa: true }));
+  await writeFile(join(OUT, 'xfa-pure.pdf'), await pureXfaPdf());
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await makeFixtures();
