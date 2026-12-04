@@ -91,11 +91,11 @@ button:disabled { opacity: .45; cursor: default; }
 }
 .lang {
   display: inline-flex; align-items: center; gap: 2px;
-  min-height: var(--tap); padding: 0 4px 0 8px;
+  padding: 0 4px 0 8px;
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
 }
 .lang select {
-  min-height: calc(var(--tap) - 2px);
+  min-height: var(--tap);
   border: 0; background: transparent; padding: 0 4px; max-width: 8.5em; cursor: pointer;
 }
 

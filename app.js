@@ -124,14 +124,17 @@ async function loadSource(file) {
   const bytes = await readFileBytes(file);
   if (!isPdf(bytes)) throw new AppError('error.notPdf', { name: file.name });
   let pdf;
+  let task;
   try {
     // pdf.js transfers the buffer to its worker: give it a copy, keep ours intact.
-    pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: bytes.slice() }).promise;
+    task = pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: bytes.slice() });
+    pdf = await task.promise;
   } catch (err) {
+    task?.destroy();
     if (err?.name === 'PasswordException') throw new AppError('error.encrypted', { name: file.name });
     throw new AppError('error.openFailed', { name: file.name }, err);
   }
-  const src = { id: uid('s'), name: file.name, bytes, pdf };
+  const src = { id: uid('s'), name: file.name, bytes, pdf, task };
   state.sources.set(src.id, src);
   const pages = [];
   for (let i = 0; i < pdf.numPages; i++) {
@@ -152,9 +155,14 @@ class AppError extends Error {
 }
 
 function reportError(err) {
-  console.error(err);
-  if (err instanceof AppError) showError(err.key, err.vars);
-  else showError('error.unexpected');
+  if (err instanceof AppError) {
+    // Expected, user-facing problem (bad file, …): explained in the toast.
+    console.warn(err.key, err.cause || '');
+    showError(err.key, err.vars);
+  } else {
+    console.error(err);
+    showError('error.unexpected');
+  }
 }
 
 async function pageSize(page) {
@@ -195,7 +203,7 @@ async function openFiles(files, { append }) {
     if (!append) {
       // Drop previous document (keeping sources that were just loaded).
       for (const [id, src] of state.sources) {
-        if (!loadedSources.includes(id)) { src.pdf.destroy(); state.sources.delete(id); }
+        if (!loadedSources.includes(id)) { src.task.destroy(); state.sources.delete(id); }
       }
       state.images.clear();
       state.pages = newPages;
@@ -613,7 +621,7 @@ function currentPage() { return state.pages[state.current]; }
 function measureBaseline() {
   const box = document.createElement('div');
   box.className = 'annot-text-measure';
-  box.textContent = 'Hg';
+  box.textContent = 'Hg'; // i18n-ignore: hidden glyphs used only to measure the font baseline
   const marker = document.createElement('span');
   marker.style.cssText = 'display:inline-block;width:1px;height:0;vertical-align:baseline';
   box.append(marker);
@@ -889,7 +897,7 @@ async function deleteCurrentPage() {
 }
 
 function resetDocument() {
-  for (const src of state.sources.values()) src.pdf.destroy();
+  for (const src of state.sources.values()) src.task.destroy();
   state.sources.clear();
   for (const img of state.images.values()) URL.revokeObjectURL(img.url);
   state.images.clear();

@@ -1,0 +1,22 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level low
+      - name: vendor/ matches the pinned versions
+        run: pnpm run vendor && git diff --exit-code -- vendor service-worker.js
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test
