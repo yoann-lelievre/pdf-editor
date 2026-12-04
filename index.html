@@ -64,6 +64,9 @@
         <span class="mode-to-edit"><svg aria-hidden="true"><use href="#i-edit"/></svg><span data-i18n="mode.edit"></span></span>
         <span class="mode-to-read"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="mode.read"></span></span>
       </button>
+      <button type="button" class="tb primary" id="btn-save" disabled data-i18n-aria="action.save.aria">
+        <svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span>
+      </button>
       <button type="button" class="icon-btn" id="btn-fullscreen" data-i18n-aria="fullscreen.enter" data-i18n-title="fullscreen.enter"><svg aria-hidden="true"><use href="#i-fullscreen"/></svg></button>
       <label class="lang" data-i18n-title="lang.label">
         <svg aria-hidden="true"><use href="#i-globe"/></svg>
@@ -96,9 +99,7 @@
       <div class="viewer" id="viewer">
         <div class="pager">
           <button type="button" class="icon-btn" id="btn-thumbs" aria-controls="thumbs-wrap" data-i18n-aria="panel.thumbs" data-i18n-title="panel.thumbs"><svg aria-hidden="true"><use href="#i-thumbs"/></svg></button>
-          <button type="button" class="icon-btn" id="btn-prev" data-i18n-aria="page.prev"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
           <span id="page-indicator" class="page-indicator" aria-live="polite"></span>
-          <button type="button" class="icon-btn" id="btn-next" data-i18n-aria="page.next"><svg aria-hidden="true"><use href="#i-right"/></svg></button>
           <div class="menu-anchor">
             <button type="button" class="icon-btn" id="btn-zoom" data-i18n-aria="zoom.menu" data-i18n-title="zoom.menu"><svg aria-hidden="true"><use href="#i-zoom"/></svg></button>
             <div class="menu zoom-menu" id="zoom-menu" role="group" data-i18n-aria="zoom.menu" hidden>
@@ -112,14 +113,13 @@
             </div>
           </div>
         </div>
-        <button type="button" class="fab" id="btn-edit" data-i18n-aria="mode.edit.aria"><svg aria-hidden="true"><use href="#i-edit"/></svg><span data-i18n="mode.edit"></span></button>
-        <button type="button" class="fab" id="btn-save" data-i18n-aria="action.save.aria"><svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span></button>
         <div class="ctxbar" id="ctxbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
           <button type="button" class="icon-btn" id="btn-annot-edit" data-i18n-aria="selection.edit" data-i18n-title="selection.edit"><svg aria-hidden="true"><use href="#i-edit"/></svg></button>
           <button type="button" class="icon-btn" id="btn-annot-replace" data-i18n-aria="selection.replace" data-i18n-title="selection.replace" hidden><svg aria-hidden="true"><use href="#i-image"/></svg></button>
           <button type="button" class="icon-btn danger" id="btn-annot-delete" data-i18n-aria="selection.delete" data-i18n-title="selection.delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
           <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
         </div>
+        <div class="stage-row">
         <div class="stage" id="stage">
           <div class="stage-inner" id="stage-inner">
             <div class="page" id="page">
@@ -129,6 +129,11 @@
               <div class="annot-layer" id="annot-layer"></div>
             </div>
           </div>
+        </div>
+        <!-- Whole-document scrollbar (mouse / trackpad): one segment per page. -->
+        <div class="page-scroll" id="page-scroll" role="scrollbar" tabindex="0" aria-orientation="vertical" aria-controls="stage" data-i18n-aria="page.scrollbar" aria-valuemin="1">
+          <div class="page-scroll-thumb" id="page-scroll-thumb"></div>
+        </div>
         </div>
       </div>
       <div class="toolbar" id="toolbar" role="toolbar" data-i18n-aria="toolbar.aria">

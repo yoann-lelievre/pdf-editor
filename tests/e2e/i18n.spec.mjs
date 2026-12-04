@@ -25,7 +25,7 @@ test('11b. switching language is immediate, keeps the open document, persists', 
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(page.locator('#btn-save span')).toHaveText('Speichern');
   await expect(page.locator('#btn-save')).toHaveAttribute('aria-label', 'Bearbeitete Kopie speichern');
-  await expect(page.locator('#btn-prev')).toHaveAttribute('aria-label', 'Vorherige Seite');
+  await expect(page.locator('#page-scroll')).toHaveAttribute('aria-label', 'Dokument durchblättern');
   await expect(page.locator('#thumbs .thumb-btn').first()).toHaveAttribute('aria-label', /^Seite 1 von 4/);
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', 'manifest.de.webmanifest');
   await expect(page).toHaveTitle('PDF-Editor');

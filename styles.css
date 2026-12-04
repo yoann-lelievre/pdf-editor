@@ -130,8 +130,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   padding: 4px calc(8px + var(--sar)) 4px calc(8px + var(--sal));
 }
 .page-indicator { min-width: 6em; text-align: center; font-variant-numeric: tabular-nums; }
+.stage-row { flex: 1; min-height: 0; display: flex; }
 .stage {
-  flex: 1; min-height: 0;
+  flex: 1; min-height: 0; min-width: 0;
   overflow: auto;
   background: var(--stage);
   /* One-finger panning stays native; pinch and double-tap are handled by the app. */
@@ -165,7 +166,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 }
 .menu-item:hover, .menu-item[aria-pressed="true"], .menu-item[aria-checked="true"] { background: var(--bg); }
 .zoom-value { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; }
-.page canvas { display: block; width: 100%; height: 100%; }
+.page canvas { display: block; width: 100%; height: 100%; pointer-events: none; } /* swapped on each render: never a touch target */
 .annot-layer { position: absolute; inset: 0; pointer-events: none; }
 .annot { pointer-events: auto; }
 
@@ -428,25 +429,30 @@ body[data-mode="edit"] #btn-mode .mode-to-read { display: contents; }
 #btn-mode .mode-to-edit { display: contents; }
 body[data-mode="read"] #btn-add,
 body[data-mode="read"] .toolbar,
-body[data-mode="read"] #btn-save,
-body[data-mode="edit"] #btn-edit { display: none !important; }
+body[data-mode="read"] #btn-save { display: none !important; }
 body[data-mode="read"] .annot { pointer-events: none; cursor: default; }
 body[data-mode="read"] .annot.selected { outline: 0; }
 
-/* Floating action button: one per screen, inside the viewer so it never covers bars. */
 .viewer { position: relative; }
-.fab {
-  position: absolute; z-index: 30;
-  right: calc(16px + var(--sar)); bottom: 16px;
-  display: inline-flex; align-items: center; gap: 8px;
-  min-height: 52px; min-width: 52px; padding: 0 20px;
-  border: 0; border-radius: 26px;
-  background: var(--primary); color: var(--primary-text);
-  font-weight: 700; box-shadow: 0 6px 18px rgba(0,0,0,.3);
-  cursor: pointer; touch-action: manipulation;
-  transition: transform .2s ease, opacity .2s ease;
+
+/* Whole-document scrollbar: only with a mouse or trackpad (touch swipes between pages). */
+.page-scroll { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .page-scroll {
+    display: block; position: relative; flex: none; width: 16px;
+    margin-right: var(--sar);
+    background: var(--surface); border-left: 1px solid var(--border);
+    cursor: pointer; touch-action: none; user-select: none;
+  }
+  .page-scroll[hidden] { display: none; }
+  .page-scroll-thumb {
+    position: absolute; left: 3px; right: 3px; top: 0; min-height: 28px;
+    border-radius: 5px; background: var(--muted); opacity: .55;
+  }
+  .page-scroll:hover .page-scroll-thumb, .page-scroll.dragging .page-scroll-thumb { opacity: .85; }
+  .page-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 }
-.fab:disabled { opacity: .5; }
+body.ui-hidden .page-scroll { display: none !important; }
 .ctxbar {
   position: absolute; z-index: 32; left: 0; top: 0;
   display: flex; gap: 2px; padding: 3px;
@@ -455,8 +461,6 @@ body[data-mode="read"] .annot.selected { outline: 0; }
 }
 .ctxbar .icon-btn { border-color: transparent; background: transparent; }
 .ctxbar .icon-btn.primary { background: var(--primary); }
-body.has-selection .fab { display: none !important; } /* never over the object being edited */
-.fab.retracted { transform: translateY(calc(100% + 24px)); opacity: 0; pointer-events: none; }
 
 /* Collapsible panels -------------------------------------------------------- */
 .collapse-btn { flex: none; align-self: center; border-color: transparent; background: transparent; }
@@ -489,7 +493,7 @@ body[data-mode="edit"].tools-collapsed .panel-handle { display: flex; }
 .exit-fullscreen:hover, .exit-fullscreen:focus-visible { opacity: 1; }
 body.ui-hidden .exit-fullscreen { display: grid; }
 body.ui-hidden .topbar, body.ui-hidden .pager, body.ui-hidden .thumbs-wrap, body.ui-hidden .toolbar,
-body.ui-hidden .panel-handle, body.ui-hidden .fab, body.ui-hidden .ctxbar, body.ui-hidden .formatbar,
+body.ui-hidden .panel-handle, body.ui-hidden .ctxbar, body.ui-hidden .formatbar,
 body.ui-hidden .menu { display: none !important; }
 body.ui-hidden .editor { grid-template-columns: 1fr; grid-template-areas: "viewer"; grid-template-rows: 1fr; }
 body.ui-hidden .stage { padding-top: var(--sat); padding-bottom: var(--sab); }

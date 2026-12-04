@@ -1,4 +1,4 @@
-import { test, expect, openPdf, save, inspectPdf, fixture, sha256, touchDrag, center, annotBox, settled } from './helpers.mjs';
+import { test, expect, openPdf, save, inspectPdf, fixture, sha256, touchDrag, center, annotBox, settled, swipe } from './helpers.mjs';
 
 const near = (a, b, tol = 1.5) => ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) < tol);
 const pixelAt = (page, vx, vy) => page.evaluate(({ vx, vy }) => {
@@ -92,7 +92,7 @@ test('21d. replace an image of the PDF, keeping its width', async ({ app: { page
 test('21e. rotated page: the moved image lands where it was dropped', async ({ app: { page } }) => {
   const before = (await inspectPdf(new Uint8Array(await (await import('node:fs/promises')).readFile(fixture('images.pdf')))))[1].images[0];
   await openPdf(page, 'images.pdf');
-  await page.click('#btn-next');
+  await swipe(page, 'next');
   await expect(page.locator('#page-indicator')).toHaveText('2 / 3');
   await settled(page);
   await expect(page.locator('.pdf-image-hint')).toHaveCount(1);

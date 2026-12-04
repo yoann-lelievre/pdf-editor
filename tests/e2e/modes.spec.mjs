@@ -1,15 +1,15 @@
-import { test, expect, openPdf, editMode, settled, center, touchDrag, thumbOrder, pageMetrics, waitRendered } from './helpers.mjs';
+import { test, expect, openPdf, editMode, settled, center, touchDrag, thumbOrder, pageMetrics, waitRendered, swipe } from './helpers.mjs';
 
-test('15a. a document opens in reading mode: no editing tool visible, one Edit button', async ({ app: { page } }) => {
+test('15a. a document opens in reading mode: no editing tool visible, Edit in the header', async ({ app: { page } }) => {
   await openPdf(page, 'multi.pdf', { edit: false });
   await expect(page.locator('body')).toHaveAttribute('data-mode', 'read');
   for (const id of ['#toolbar', '#btn-text', '#btn-date', '#btn-sign', '#btn-delete-page', '#btn-add', '#btn-save']) {
     await expect(page.locator(id), id).toBeHidden();
   }
-  await expect(page.locator('#btn-edit')).toBeVisible();
-  await expect(page.locator('.fab:visible')).toHaveCount(1);
+  await expect(page.locator('#btn-mode')).toBeVisible();
+  await expect(page.locator('#btn-mode')).toHaveAttribute('aria-pressed', 'false');
   // Navigation still works.
-  await page.click('#btn-next');
+  await swipe(page, 'next');
   await expect(page.locator('#page-indicator')).toHaveText('2 / 4');
   // Long-press on a thumbnail does not reorder in reading mode.
   await expect.poll(() => page.locator('#thumbs canvas').count()).toBe(4);
@@ -22,7 +22,7 @@ test('15a. a document opens in reading mode: no editing tool visible, one Edit b
 
 test('15b. switching modes keeps document, page, objects and zoom', async ({ app: { page } }) => {
   await openPdf(page, 'multi.pdf', { edit: false });
-  await page.click('#btn-next');
+  await swipe(page, 'next');
   await expect(page.locator('#page-indicator')).toHaveText('2 / 4');
   await expect(page.locator('#page-canvas')).toHaveAttribute('aria-label', /2/); // page 2 bitmap swapped in
   await waitRendered(page, () => true);
@@ -33,14 +33,14 @@ test('15b. switching modes keeps document, page, objects and zoom', async ({ app
   await waitRendered(page, (m) => m.w > before.w * 1.5);
   const zoomRead = await page.locator('#zoom-value').textContent();
 
-  await page.click('#btn-edit'); // one gesture
+  await page.click('#btn-mode'); // one gesture
   await expect(page.locator('body')).toHaveAttribute('data-mode', 'edit');
   await settled(page);
   await expect(page.locator('#page-indicator')).toHaveText('2 / 4');
   await expect(page.locator('#zoom-value')).toHaveText(zoomRead);
   await expect(page.locator('#toolbar')).toBeVisible();
   await expect(page.locator('#btn-save')).toBeVisible();
-  await expect(page.locator('#btn-edit')).toBeHidden();
+  await expect(page.locator('#btn-mode')).toHaveAttribute('aria-pressed', 'true');
   await page.click('#btn-date');
   await page.click('#btn-annot-done');
 

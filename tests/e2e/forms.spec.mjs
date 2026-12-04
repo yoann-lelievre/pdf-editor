@@ -1,5 +1,5 @@
 import { PDFDocument, PDFName, PDFDict } from '@cantoo/pdf-lib';
-import { test, expect, openPdf, editMode, save, inspectPdf, fixture, sha256, settled } from './helpers.mjs';
+import { test, expect, openPdf, editMode, save, inspectPdf, fixture, sha256, settled, swipe } from './helpers.mjs';
 
 const field = (page, name) => page.locator(`.form-field:has([aria-label*="${name}"]) :is(input, textarea, select)`).first();
 
@@ -38,11 +38,13 @@ test('19a. form fields are filled on the page (maxLen, multi-line, read-only, ch
     });
     for (const [k, v] of Object.entries({ x: 59.5, y: 842 - 724.5, w: 221, h: 25 }) /* pdf-lib adds half the border */) expect(Math.abs(r[k] - v), k).toBeLessThan(0.6);
   }
-  // Page 2 and back: values are kept.
-  await page.click('#btn-next');
+  // Page 2 and back: values are kept (zoomed in: the swipe turns the page at the page edge).
+  await page.locator('#stage').evaluate((s) => { s.scrollLeft = s.scrollWidth; });
+  await swipe(page, 'next');
   await expect(page.locator('#page-indicator')).toHaveText('2 / 2');
   await field(page, '“page2”').fill('Seite zwei');
-  await page.click('#btn-prev');
+  await page.locator('#stage').evaluate((s) => { s.scrollLeft = 0; });
+  await swipe(page, 'prev');
   await expect(field(page, '“name”')).toHaveValue('ABCDEFGHIJ');
   await expect(field(page, '“agree”')).toBeChecked();
 

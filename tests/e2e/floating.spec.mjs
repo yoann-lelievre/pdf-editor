@@ -3,37 +3,26 @@ import { test, expect, openPdf, typeText, settled, touchDrag, center } from './h
 const rect = (page, sel) => page.locator(sel).evaluate((n) => n.getBoundingClientRect().toJSON());
 const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-test('18a. reading mode: one floating Edit button that retracts while scrolling down', async ({ app: { page } }) => {
+test('18a. no floating button: Edit and Save live in the header, as 44px targets on screen', async ({ app: { page } }) => {
   await openPdf(page, 'multi.pdf', { edit: false });
-  await expect(page.locator('.fab:visible')).toHaveCount(1);
-  await expect(page.locator('#btn-edit')).toBeVisible();
-  await page.tap('#btn-zoom');
-  await page.tap('#btn-zoom-in');
-  await page.tap('#btn-zoom-in');
-  await page.tap('#btn-zoom'); // closes the menu
-  await settled(page);
-  await page.locator('#stage').evaluate((s) => { s.scrollTop = 0; });
-  await page.waitForTimeout(50);
-  await page.locator('#stage').evaluate((s) => { s.scrollTop = 200; });
-  await expect(page.locator('#btn-edit')).toHaveClass(/retracted/);
-  await page.locator('#stage').evaluate((s) => { s.scrollTop = 50; });
-  await expect(page.locator('#btn-edit')).not.toHaveClass(/retracted/);
-  await page.waitForTimeout(400); // slide-in transition
-  // Safe area / viewport: the button is fully on screen and a 44px target.
-  const r = await rect(page, '#btn-edit');
+  await expect(page.locator('.fab')).toHaveCount(0);
+  await expect(page.locator('#btn-mode')).toBeVisible();
+  await expect(page.locator('#btn-save')).toBeHidden(); // nothing to save in reading mode
+  await page.click('#btn-mode');
+  await expect(page.locator('#btn-save')).toBeVisible();
   const vp = page.viewportSize();
-  expect(r.right).toBeLessThanOrEqual(vp.width);
-  expect(r.bottom).toBeLessThanOrEqual(vp.height);
-  expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(44);
+  for (const sel of ['#btn-mode', '#btn-save']) {
+    const r = await rect(page, sel);
+    expect(r.right, sel).toBeLessThanOrEqual(vp.width);
+    expect(r.top, sel).toBeGreaterThanOrEqual(0);
+    expect(Math.min(r.width, r.height), sel).toBeGreaterThanOrEqual(44);
+  }
 });
 
-test('18b. editing: Save is the only floating button; a selection shows a contextual bar next to it, never over it', async ({ app: { page } }) => {
+test('18b. editing: a selection shows a contextual bar next to it, never over it', async ({ app: { page } }) => {
   await openPdf(page, 'multi.pdf');
-  await expect(page.locator('.fab:visible')).toHaveCount(1);
-  await expect(page.locator('#btn-save')).toBeVisible();
   await page.tap('#btn-text');
   await typeText(page, 'Contexte');
-  await expect(page.locator('#btn-save')).toBeHidden(); // never covers the object being edited
   await expect(page.locator('#ctxbar')).toBeVisible();
   await expect(page.locator('#btn-annot-edit')).toBeHidden(); // already typing
   const check = async () => {

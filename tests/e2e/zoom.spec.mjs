@@ -1,4 +1,4 @@
-import { test, expect, openPdf, save, inspectPdf, annotBox, center, pinch, doubleTap, pageMetrics, waitRendered } from './helpers.mjs';
+import { test, expect, openPdf, save, inspectPdf, annotBox, center, pinch, doubleTap, pageMetrics, waitRendered, swipe } from './helpers.mjs';
 import { MULTI } from '../fixtures/make-fixtures.mjs';
 
 
@@ -70,7 +70,7 @@ test('14d. zoom level is kept when changing page', async ({ app: { page } }) => 
   await page.click('#btn-zoom-width');
   const stageW = await page.evaluate(() => document.getElementById('stage').clientWidth);
   await waitRendered(page, (m) => Math.abs(m.w - (stageW - 16)) < 2);
-  await page.click('#btn-next');
+  await swipe(page, 'next');
   await expect(page.locator('#page-indicator')).toHaveText('2 / 4');
   await waitRendered(page, (m) => Math.abs(m.w - (stageW - 16)) < 2);
 });

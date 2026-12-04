@@ -1,5 +1,5 @@
 import {
-  test, expect, openPdf, addPdfs, thumbOrder, touchDrag, center, save, inspectPdf, annotBox, fixture, sha256, todayIn, typeText } from './helpers.mjs';
+  test, expect, openPdf, addPdfs, thumbOrder, touchDrag, center, save, inspectPdf, annotBox, fixture, sha256, todayIn, typeText, swipe } from './helpers.mjs';
 import { MULTI } from '../fixtures/make-fixtures.mjs';
 
 const ACCENTS = 'Été à Köln: Größe ç è ä ö ü ß';
@@ -49,7 +49,7 @@ test('3. thumbnails for all pages, big view of the selected page, lazy rendering
   await page.locator('#thumbs .thumb').last().scrollIntoViewIfNeeded();
   await expect.poll(() => page.locator('#thumbs .thumb').last().locator('canvas').count()).toBe(1);
   await expect.poll(() => page.locator('#thumbs .thumb').first().locator('canvas').count()).toBe(0);
-  await page.locator('#btn-next').click();
+  await swipe(page, 'next');
   await expect(page.locator('#page-indicator')).toHaveText('7 / 80');
 });
 

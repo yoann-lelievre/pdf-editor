@@ -37,7 +37,7 @@ export async function openPdf(page, name, { edit = true } = {}) {
 }
 
 export async function editMode(page) {
-  await page.click('#btn-edit');
+  await page.click('#btn-mode');
   await expect(page.locator('body')).toHaveAttribute('data-mode', 'edit');
   await settled(page);
 }
@@ -71,6 +71,29 @@ export async function touchDrag(page, from, to, { hold = 0, steps = 15 } = {}) {
   await page.waitForTimeout(50);
   await send('touchEnd', []);
   await cdp.detach();
+}
+
+/** A point on the stage over the bare page (no field, object or image hint under it). */
+export async function freeStagePoint(page) {
+  return page.evaluate(() => {
+    const r = document.getElementById('stage').getBoundingClientRect();
+    for (const fy of [0.5, 0.35, 0.65, 0.2, 0.8, 0.9]) {
+      for (const fx of [0.5, 0.3, 0.7]) {
+        const x = r.left + r.width * fx;
+        const y = r.top + r.height * fy;
+        const hit = document.elementFromPoint(x, y);
+        if (hit && hit.closest('#stage') && !hit.closest('.annot, .form-field, .pdf-image-hint, button')) return { x, y };
+      }
+    }
+    throw new Error('no free point on the stage');
+  });
+}
+
+/** One-finger horizontal swipe on the page: 'next' (to the left) or 'prev' (to the right). */
+export async function swipe(page, dir, { distance = 160, from = null } = {}) {
+  const p = from || await freeStagePoint(page);
+  const dx = dir === 'next' ? -distance : distance;
+  await touchDrag(page, p, { x: p.x + dx, y: p.y + 4 }, { steps: 6 });
 }
 
 export const center = async (locator) => {

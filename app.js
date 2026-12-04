@@ -57,8 +57,8 @@ let baselineRatio = 0.8; // measured at startup for the actual sans-serif font
 const $ = (id) => document.getElementById(id);
 const el = {};
 for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-layer', 'stage', 'page-indicator',
-  'btn-open', 'btn-add', 'btn-save', 'btn-edit', 'btn-mode', 'btn-open-empty', 'file-open', 'file-add', 'lang-select',
-  'btn-prev', 'btn-next', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
+  'btn-open', 'btn-add', 'btn-save', 'btn-mode', 'btn-open-empty', 'file-open', 'file-add', 'lang-select',
+  'page-scroll', 'page-scroll-thumb', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
   'toolbar', 'formatbar', 'fmt-text', 'btn-bold', 'btn-italic', 'btn-color', 'color-menu', 'color-swatch',
   'btn-align', 'align-menu', 'align-icon', 'stage-inner', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
   'btn-annot-done', 'btn-annot-replace', 'file-image', 'image-layer', 'dlg-password', 'password-message', 'password-input', 'password-show', 'password-error',
@@ -648,8 +648,7 @@ let renderToken = 0;
 function updatePager() {
   const n = state.pages.length;
   el.pageIndicator.textContent = n ? t('page.indicator', { n: state.current + 1, total: n }) : '';
-  el.btnPrev.disabled = state.current <= 0;
-  el.btnNext.disabled = state.current >= n - 1;
+  updatePageScroll();
   el.btnMoveLeft.disabled = state.current <= 0;
   el.btnMoveRight.disabled = state.current >= n - 1;
   el.btnDeletePage.disabled = n === 0;
@@ -663,12 +662,13 @@ function updatePager() {
   });
 }
 
-async function goTo(index) {
+/** scrollFrac: where to land vertically on the new page (0 = top, 1 = bottom). */
+async function goTo(index, { scrollFrac = 0 } = {}) {
   if (index < 0 || index >= state.pages.length) return;
   select(null);
   state.current = index;
   thumbEls.get(state.pages[index].id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  await renderCurrent();
+  await renderCurrent({ scrollFrac });
 }
 
 // Zoom: state.zoom.mode is 'page' (whole page), 'width' (fit width) or 'custom' (scale in CSS px per pt).
@@ -756,7 +756,7 @@ function commitZoomPreview() {
   setZoom({ mode: 'custom', scale }, { ...pt, cx, cy });
 }
 
-async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
+async function renderCurrent({ anchor = null, keepScroll = false, scrollFrac = 0 } = {}) {
   updatePager();
   const page = state.pages[state.current];
   if (!page) return;
@@ -808,10 +808,11 @@ async function renderCurrent({ anchor = null, keepScroll = false } = {}) {
     el.stage.scrollLeft = el.page.offsetLeft + anchor.x * scale - (anchor.cx - el.stage.getBoundingClientRect().left);
     el.stage.scrollTop = el.page.offsetTop + anchor.y * scale - (anchor.cy - el.stage.getBoundingClientRect().top);
   } else if (!keepScroll || !samePage) {
-    el.stage.scrollTop = 0;
+    el.stage.scrollTop = scrollFrac * (el.stage.scrollHeight - el.stage.clientHeight);
     el.stage.scrollLeft = (el.stage.scrollWidth - el.stage.clientWidth) / 2;
   }
   updateZoomUI();
+  updatePageScroll();
   renderFormFields(page);
   renderAnnots();
   if (page.images) renderImageHints(page); else refreshImageHints();
@@ -906,6 +907,137 @@ el.stage.addEventListener('wheel', (e) => {
   clearTimeout(wheelTimer);
   wheelTimer = setTimeout(commitZoomPreview, 180);
 }, { passive: false });
+
+// Swipe left / right with one finger turns the page, once the page cannot pan further that way.
+let swipe = null;
+const SWIPE_MIN = 60; // px
+const canScrollX = (dir) => (dir > 0
+  ? el.stage.scrollLeft < el.stage.scrollWidth - el.stage.clientWidth - 1
+  : el.stage.scrollLeft > 1);
+el.stage.addEventListener('touchstart', (e) => {
+  const tch = e.touches[0];
+  swipe = e.touches.length === 1 && state.pages.length > 1
+    && !e.target.closest?.('.annot, .form-field, .pdf-image-hint, button, .ctxbar, [contenteditable]')
+    ? { x: tch.clientX, y: tch.clientY, time: performance.now(), next: !canScrollX(1), prev: !canScrollX(-1) }
+    : null;
+}, { passive: true });
+el.stage.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || drag?.active) swipe = null; }, { passive: true });
+el.stage.addEventListener('touchend', (e) => {
+  const s = swipe;
+  swipe = null;
+  if (!s || e.touches.length || pinch || drag?.active) return;
+  const tch = e.changedTouches[0];
+  const dx = tch.clientX - s.x;
+  const dy = tch.clientY - s.y;
+  if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.5 || performance.now() - s.time > 800) return;
+  lastTap = null;
+  if (dx < 0 && s.next) goTo(state.current + 1);
+  else if (dx > 0 && s.prev) goTo(state.current - 1);
+});
+el.stage.addEventListener('touchcancel', () => { swipe = null; });
+
+// Mouse wheel / trackpad: scrolling past the bottom (top) of a page continues on the next (previous) one.
+let wheelPage = { sum: 0, time: 0, lock: 0 };
+el.stage.addEventListener('wheel', (e) => {
+  if (e.ctrlKey || e.metaKey || !state.pages.length || e.target.closest('[contenteditable], .menu')) return;
+  const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.stage.clientHeight : 1);
+  if (!dy || Math.abs(e.deltaX) > Math.abs(dy)) return;
+  const max = el.stage.scrollHeight - el.stage.clientHeight;
+  const atEdge = dy > 0 ? el.stage.scrollTop >= max - 1 : el.stage.scrollTop <= 1;
+  const now = performance.now();
+  if (!atEdge || now < wheelPage.lock) { wheelPage.sum = 0; return; }
+  if (now - wheelPage.time > 300 || Math.sign(wheelPage.sum) !== Math.sign(dy)) wheelPage.sum = 0;
+  wheelPage.time = now;
+  wheelPage.sum += dy;
+  if (Math.abs(wheelPage.sum) < 80) return;
+  const target = state.current + (dy > 0 ? 1 : -1);
+  wheelPage = { sum: 0, time: now, lock: now + 400 }; // trackpad inertia does not skip pages
+  if (target >= 0 && target < state.pages.length) {
+    e.preventDefault();
+    goTo(target, { scrollFrac: dy > 0 ? 0 : 1 });
+  }
+}, { passive: false });
+
+// Whole-document scrollbar (mouse / trackpad). The document is seen as the pages one below the
+// other: the thumb's size and position follow the page and the scroll position inside it.
+function scrollMetrics() {
+  const n = state.pages.length;
+  const sh = Math.max(el.stage.scrollHeight, 1);
+  const vis = Math.min(1, el.stage.clientHeight / sh); // visible fraction of one page
+  const pos = state.current + el.stage.scrollTop / sh; // in pages from the top of the document
+  return { n, vis, pos };
+}
+function updatePageScroll() {
+  const n = state.pages.length;
+  el.pageScroll.hidden = n < 2;
+  if (n < 2) return;
+  const { vis, pos } = scrollMetrics();
+  const track = el.pageScroll.clientHeight;
+  const hRaw = (vis / n) * track;
+  const h = Math.max(28, hRaw);
+  const span = 1 - vis / n;
+  const top = span > 0 ? (pos / n / span) * (track - h) : 0;
+  el.pageScrollThumb.style.height = `${h}px`;
+  el.pageScrollThumb.style.transform = `translateY(${Math.max(0, Math.min(track - h, top))}px)`;
+  el.pageScroll.setAttribute('aria-valuemax', String(n));
+  el.pageScroll.setAttribute('aria-valuenow', String(state.current + 1));
+  el.pageScroll.setAttribute('aria-valuetext', t('page.indicator', { n: state.current + 1, total: n }));
+}
+/** Pointer position on the track -> page index and vertical fraction within that page. */
+function scrollTargetAt(clientY, grabOffset = null) {
+  const { n, vis } = scrollMetrics();
+  const r = el.pageScroll.getBoundingClientRect();
+  const h = el.pageScrollThumb.offsetHeight;
+  const top = grabOffset == null ? clientY - r.top - h / 2 : clientY - r.top - grabOffset;
+  const ratio = Math.max(0, Math.min(1, top / Math.max(1, r.height - h)));
+  const pos = ratio * n * (1 - vis / n); // 0 .. n - vis
+  // Whole page visible: snap to the nearest page; otherwise the page under the thumb's top.
+  const index = Math.min(n - 1, vis > 0.999 ? Math.round(pos) : Math.floor(pos));
+  const within = Math.max(0, pos - index); // 0 .. 1 - vis
+  return { index, frac: Math.max(0, Math.min(1, within / Math.max(1e-6, 1 - vis))) };
+}
+let scrollDrag = null;
+function scrollDocTo({ index, frac }) {
+  if (index !== state.current) { goTo(index, { scrollFrac: frac }); return; }
+  el.stage.scrollTop = frac * (el.stage.scrollHeight - el.stage.clientHeight);
+}
+el.pageScroll.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !state.pages.length) return;
+  e.preventDefault();
+  const thumb = el.pageScrollThumb.getBoundingClientRect();
+  const onThumb = e.clientY >= thumb.top && e.clientY <= thumb.bottom;
+  scrollDrag = { id: e.pointerId, grab: onThumb ? e.clientY - thumb.top : el.pageScrollThumb.offsetHeight / 2 };
+  el.pageScroll.setPointerCapture(e.pointerId);
+  el.pageScroll.classList.add('dragging');
+  el.pageScroll.focus({ preventScroll: true });
+  if (!onThumb) scrollDocTo(scrollTargetAt(e.clientY, scrollDrag.grab));
+});
+el.pageScroll.addEventListener('pointermove', (e) => {
+  if (scrollDrag?.id !== e.pointerId) return;
+  scrollDocTo(scrollTargetAt(e.clientY, scrollDrag.grab));
+});
+const endScrollDrag = (e) => {
+  if (scrollDrag?.id !== e.pointerId) return;
+  scrollDrag = null;
+  el.pageScroll.classList.remove('dragging');
+};
+el.pageScroll.addEventListener('pointerup', endScrollDrag);
+el.pageScroll.addEventListener('pointercancel', endScrollDrag);
+el.pageScroll.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const ev = new WheelEvent('wheel', e); // same paging rules as over the page
+  el.stage.dispatchEvent(ev);
+  if (!ev.defaultPrevented) el.stage.scrollTop += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+}, { passive: false });
+el.pageScroll.addEventListener('keydown', (e) => {
+  const keys = { ArrowDown: 1, ArrowUp: -1, PageDown: 1, PageUp: -1 };
+  if (e.key in keys) { e.preventDefault(); e.stopPropagation(); goTo(state.current + keys[e.key]); }
+  if (e.key === 'Home' || e.key === 'End') {
+    e.preventDefault(); e.stopPropagation();
+    goTo(e.key === 'Home' ? 0 : state.pages.length - 1);
+  }
+});
+new ResizeObserver(() => updatePageScroll()).observe(el.pageScroll);
 
 // ---------------------------------------------------------------------------
 // Annotations (editable objects until export)
@@ -2409,10 +2541,7 @@ el.fileAdd.addEventListener('change', () => {
   openFiles(files, { append: true }).catch(reportError);
 });
 el.btnSave.addEventListener('click', () => { select(null); exportPdf(); });
-el.btnEdit.addEventListener('click', () => setMode('edit'));
 el.btnMode.addEventListener('click', () => setMode(isEditing() ? 'read' : 'edit'));
-el.btnPrev.addEventListener('click', () => goTo(state.current - 1));
-el.btnNext.addEventListener('click', () => goTo(state.current + 1));
 el.btnText.addEventListener('click', addText);
 el.btnDate.addEventListener('click', addDate);
 el.btnSign.addEventListener('click', () => openSignatureDialog().catch(reportError));
@@ -2433,21 +2562,8 @@ el.fileImage.addEventListener('change', () => {
   if (file) replaceSelectedImage(file).catch(reportError);
 });
 
-// Reading mode: the Edit button slides away while scrolling down, comes back on scroll up or
-// after a short pause. The contextual bar follows its object.
-let lastScrollTop = 0;
-let fabTimer;
-el.stage.addEventListener('scroll', () => {
-  requestAnimationFrame(positionCtxbar);
-  const y = el.stage.scrollTop;
-  if (!isEditing()) {
-    if (y > lastScrollTop + 2) el.btnEdit.classList.add('retracted');
-    else if (y < lastScrollTop - 2) el.btnEdit.classList.remove('retracted');
-    clearTimeout(fabTimer);
-    fabTimer = setTimeout(() => el.btnEdit.classList.remove('retracted'), 1500);
-  }
-  lastScrollTop = y;
-}, { passive: true });
+// The contextual bar follows its object.
+el.stage.addEventListener('scroll', () => requestAnimationFrame(() => { positionCtxbar(); updatePageScroll(); }), { passive: true });
 el.btnAnnotEdit.addEventListener('click', () => startEditing(findAnnot(state.selected))); // click: iOS opens the keyboard
 el.stage.addEventListener('pointerdown', (e) => { if (!e.target.closest('.annot')) select(null); });
 
@@ -2460,6 +2576,8 @@ document.addEventListener('keydown', (e) => {
   if (!state.pages.length) return;
   if (e.key === 'PageDown') { e.preventDefault(); goTo(state.current + 1); }
   if (e.key === 'PageUp') { e.preventDefault(); goTo(state.current - 1); }
+  if (e.key === 'Home' && e.ctrlKey) { e.preventDefault(); goTo(0); }
+  if (e.key === 'End' && e.ctrlKey) { e.preventDefault(); goTo(state.pages.length - 1); }
 });
 
 // ---------------------------------------------------------------------------

@@ -18,8 +18,10 @@ export default defineConfig({
   use: { trace: 'off', screenshot: 'only-on-failure', locale: 'en-US' },
   projects: [
     // Emulated with Chromium (viewport, UA, touch). Real WebKit/Safari must be checked by hand.
-    { name: 'iphone', use: { ...devices['iPhone 14'], browserName: 'chromium', launchOptions } },
-    { name: 'android', use: { ...devices['Pixel 7'], browserName: 'chromium', launchOptions } },
-    { name: 'ipad', use: { ...devices['iPad (gen 7)'], browserName: 'chromium', launchOptions } },
+    { name: 'iphone', testIgnore: /desktop\.spec/, use: { ...devices['iPhone 14'], browserName: 'chromium', launchOptions } },
+    { name: 'android', testIgnore: /desktop\.spec/, use: { ...devices['Pixel 7'], browserName: 'chromium', launchOptions } },
+    { name: 'ipad', testIgnore: /desktop\.spec/, use: { ...devices['iPad (gen 7)'], browserName: 'chromium', launchOptions } },
+    // Mouse and trackpad only (the document scrollbar); everything else is covered by the touch projects.
+    { name: 'desktop', testMatch: /desktop\.spec\.mjs/, use: { ...devices['Desktop Chrome'], browserName: 'chromium', launchOptions } },
   ],
 });
