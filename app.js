@@ -594,8 +594,8 @@ async function renderCurrent() {
   const availW = Math.max(100, stage.width - 16);
   const availH = Math.max(100, stage.height - 16);
   viewScale = Math.min(availW / base.width, availH / base.height);
-  const cssW = Math.floor(base.width * viewScale);
-  const cssH = Math.floor(base.height * viewScale);
+  const cssW = base.width * viewScale; // exact: rounding would shift objects vs. the page
+  const cssH = base.height * viewScale;
   let dpr = Math.min(window.devicePixelRatio || 1, 3);
   if (cssW * cssH * dpr * dpr > MAX_CANVAS_PIXELS) dpr = Math.sqrt(MAX_CANVAS_PIXELS / (cssW * cssH));
   const vp = p.getViewport({ scale: viewScale * dpr });

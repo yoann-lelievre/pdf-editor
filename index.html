@@ -47,10 +47,10 @@
       <button type="button" class="tb primary" id="btn-save" disabled data-i18n-aria="action.save.aria">
         <svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span>
       </button>
-      <label class="lang">
+      <label class="lang" data-i18n-title="lang.label">
         <svg aria-hidden="true"><use href="#i-globe"/></svg>
-        <span class="visually-hidden" data-i18n="lang.label"></span>
-        <select id="lang-select">
+        <!-- Transparent native select over the globe: only the icon shows, the names appear in the open menu. -->
+        <select id="lang-select" data-i18n-aria="lang.label">
           <option value="de" data-i18n="lang.de"></option>
           <option value="en" data-i18n="lang.en"></option>
           <option value="fr" data-i18n="lang.fr"></option>
