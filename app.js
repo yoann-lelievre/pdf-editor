@@ -56,7 +56,7 @@ for (const id of ['empty', 'editor', 'thumbs', 'page', 'page-canvas', 'annot-lay
   'btn-prev', 'btn-next', 'btn-text', 'btn-date', 'btn-sign', 'btn-delete-page', 'btn-move-left', 'btn-move-right',
   'toolbar', 'formatbar', 'fmt-text', 'btn-bold', 'btn-italic', 'btn-color', 'color-menu', 'color-swatch',
   'btn-align', 'align-menu', 'align-icon', 'stage-inner', 'size-value', 'btn-size-down', 'btn-size-up', 'btn-annot-delete',
-  'btn-annot-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
+  'btn-annot-done', 'ctxbar', 'btn-annot-edit', 'btn-format-done', 'dlg-confirm', 'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'busy',
   'busy-text', 'toast', 'drop-overlay', 'dlg-sign', 'tab-draw', 'tab-import', 'panel-draw', 'panel-import',
   'sign-pad', 'btn-sign-clear', 'btn-sign-pick', 'file-sign', 'sign-import-preview', 'sign-remember', 'saved-sign',
   'saved-sign-img', 'btn-sign-use-saved', 'btn-sign-forget', 'btn-sign-cancel', 'btn-sign-apply',
@@ -1020,16 +1020,16 @@ function select(id) {
 function updateSelectionUI() {
   const a = state.selected && findAnnot(state.selected);
   if (!a) state.selected = null;
-  el.formatbar.hidden = !a;
-  el.toolbar.hidden = !!a;
+  const isText = !!a && a.type !== 'image';
+  // Text: the formatting bar replaces the toolbar. Signature: the toolbar stays (no layout jump).
+  el.formatbar.hidden = !isText;
+  el.toolbar.hidden = isText;
   document.body.classList.toggle('has-selection', !!a);
-  if (!a) {
+  positionCtxbar();
+  if (!isText) {
     closeFormatMenus();
     return;
   }
-  const isText = a.type !== 'image';
-  el.fmtText.hidden = !isText;
-  if (!isText) return;
   el.sizeValue.textContent = t('selection.size', { size: Math.round(a.fontSize) });
   el.btnSizeDown.disabled = a.fontSize <= MIN_FONT;
   el.btnSizeUp.disabled = a.fontSize >= MAX_FONT;
@@ -1101,6 +1101,7 @@ function stopEditing() {
     label.removeAttribute('contenteditable');
     for (const attr of ['role', 'aria-multiline', 'aria-label', 'aria-invalid']) label.removeAttribute(attr);
   }
+  positionCtxbar();
   if (!a) return;
   a.text = a.text.replace(/\n+$/, '');
   if (node) layoutAnnot(node, a);
@@ -1116,6 +1117,7 @@ function onLabelInput(a, label) {
   updateSelectionUI();
   state.dirty = true;
   requestAnimationFrame(keepEditedVisible);
+  requestAnimationFrame(positionCtxbar);
 }
 
 function onLabelKey(e, a) {
@@ -1151,6 +1153,42 @@ function keepEditedVisible() {
   else if (r.left < stageR.left + 8) el.stage.scrollLeft -= stageR.left + 8 - r.left;
 }
 
+/**
+ * Contextual bar: floats next to the selected object (above it, or below when there is no room),
+ * never over it, kept inside the view and the safe area. Hidden while dragging or off screen.
+ */
+function positionCtxbar() {
+  const a = state.selected && findAnnot(state.selected);
+  const node = a && annotNode(a.id);
+  const bar = el.ctxbar;
+  if (!node || !isEditing() || gesture?.moved) {
+    bar.hidden = true;
+    return;
+  }
+  el.btnAnnotEdit.hidden = a.type === 'image' || editing === a.id;
+  bar.hidden = false;
+  const host = bar.offsetParent.getBoundingClientRect();
+  const stageR = el.stage.getBoundingClientRect();
+  const r = node.getBoundingClientRect();
+  const visibleBottom = Math.min(stageR.bottom, el.formatbar.hidden ? Infinity : el.formatbar.getBoundingClientRect().top);
+  if (r.bottom < stageR.top || r.top > visibleBottom || r.right < stageR.left || r.left > stageR.right) {
+    bar.hidden = true;
+    return;
+  }
+  const gap = 14; // clears the selection outline and the resize handle
+  const bw = bar.offsetWidth;
+  const bh = bar.offsetHeight;
+  let top = r.top - gap - bh;
+  if (top < stageR.top + 4) top = r.bottom + gap;
+  if (top + bh > visibleBottom - 4) top = Math.max(stageR.top + 4, r.top - gap - bh); // no room below either
+  const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sar')) || 0;
+  const minLeft = stageR.left + 8;
+  const maxLeft = Math.max(minLeft, stageR.right - 8 - inset - bw);
+  const left = Math.min(Math.max(r.left + r.width / 2 - bw / 2, minLeft), maxLeft);
+  bar.style.left = `${left - host.left}px`;
+  bar.style.top = `${top - host.top}px`;
+}
+
 // Virtual keyboard: --kb is the height hidden at the bottom of the layout viewport, so the
 // formatting bar can sit right above the keyboard (iOS keeps fixed/grid content behind it).
 function updateKeyboardInset() {
@@ -1159,10 +1197,14 @@ function updateKeyboardInset() {
   document.documentElement.style.setProperty('--kb', `${inset}px`);
   document.body.classList.toggle('keyboard-open', inset > 60);
   if (editing) requestAnimationFrame(keepEditedVisible);
+  requestAnimationFrame(positionCtxbar);
 }
 window.visualViewport?.addEventListener('resize', updateKeyboardInset);
 window.visualViewport?.addEventListener('scroll', updateKeyboardInset);
-document.addEventListener('pagerendered', () => { if (editing) requestAnimationFrame(keepEditedVisible); });
+document.addEventListener('pagerendered', () => {
+  if (editing) requestAnimationFrame(keepEditedVisible);
+  requestAnimationFrame(positionCtxbar);
+});
 
 let gesture = null;
 function startAnnotGesture(e, a, mode) {
@@ -1186,6 +1228,7 @@ function onAnnotMove(e) {
   if (!gesture || e.pointerId !== gesture.pointerId) return;
   const g = gesture;
   if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 6) return;
+  if (!g.moved) el.ctxbar.hidden = true;
   g.moved = true;
   const dx = (e.clientX - g.sx) / viewScale;
   const dy = (e.clientY - g.sy) / viewScale;
@@ -1221,6 +1264,7 @@ function endAnnotGesture(e) {
   if (!gesture || e.pointerId !== gesture.pointerId) return;
   const g = gesture;
   detachGesture();
+  positionCtxbar();
   if (e.type === 'pointerup' && g.mode === 'move' && !g.moved && g.wasSelected && g.a.type !== 'image') pendingEdit = g.a.id;
 }
 
@@ -1234,6 +1278,7 @@ function onAnnotKey(e, a) {
     a.y += moves[e.key][1];
     clampAnnot(a);
     layoutAnnot(e.currentTarget, a);
+    positionCtxbar();
     state.dirty = true;
   } else if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
@@ -1286,6 +1331,7 @@ function applyFormat(change) {
   const label = editorLabel();
   if (label && document.activeElement !== label) label.focus({ preventScroll: true });
   if (editing) requestAnimationFrame(keepEditedVisible);
+  requestAnimationFrame(positionCtxbar);
 }
 
 function changeFontSize(delta) {
@@ -1754,6 +1800,24 @@ onPress(el.btnBold, () => applyFormat((a) => ({ bold: !a.bold })));
 onPress(el.btnItalic, () => applyFormat((a) => ({ italic: !a.italic })));
 onPress(el.btnAnnotDelete, deleteSelected);
 onPress(el.btnAnnotDone, () => select(null));
+onPress(el.btnFormatDone, () => select(null));
+
+// Reading mode: the Edit button slides away while scrolling down, comes back on scroll up or
+// after a short pause. The contextual bar follows its object.
+let lastScrollTop = 0;
+let fabTimer;
+el.stage.addEventListener('scroll', () => {
+  requestAnimationFrame(positionCtxbar);
+  const y = el.stage.scrollTop;
+  if (!isEditing()) {
+    if (y > lastScrollTop + 2) el.btnEdit.classList.add('retracted');
+    else if (y < lastScrollTop - 2) el.btnEdit.classList.remove('retracted');
+    clearTimeout(fabTimer);
+    fabTimer = setTimeout(() => el.btnEdit.classList.remove('retracted'), 1500);
+  }
+  lastScrollTop = y;
+}, { passive: true });
+el.btnAnnotEdit.addEventListener('click', () => startEditing(findAnnot(state.selected))); // click: iOS opens the keyboard
 el.stage.addEventListener('pointerdown', (e) => { if (!e.target.closest('.annot')) select(null); });
 
 document.addEventListener('keydown', (e) => {

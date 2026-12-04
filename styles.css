@@ -398,6 +398,15 @@ body[data-mode="read"] .annot.selected { outline: 0; }
   transition: transform .2s ease, opacity .2s ease;
 }
 .fab:disabled { opacity: .5; }
+.ctxbar {
+  position: absolute; z-index: 32; left: 0; top: 0;
+  display: flex; gap: 2px; padding: 3px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(0,0,0,.25);
+}
+.ctxbar .icon-btn { border-color: transparent; background: transparent; }
+.ctxbar .icon-btn.primary { background: var(--primary); }
+body.has-selection .fab { display: none !important; } /* never over the object being edited */
 .fab.retracted { transform: translateY(calc(100% + 24px)); opacity: 0; pointer-events: none; }
 
 /* Collapsible panels -------------------------------------------------------- */

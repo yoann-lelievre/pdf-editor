@@ -125,5 +125,6 @@
   "color.green": "Grün",
   "align.left": "Linksbündig",
   "align.center": "Zentriert",
-  "align.right": "Rechtsbündig"
+  "align.right": "Rechtsbündig",
+  "selection.edit": "Text bearbeiten"
 }

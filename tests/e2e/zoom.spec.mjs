@@ -31,6 +31,7 @@ test('14a. zoom buttons, fit width / whole page, sharp re-render, objects stay a
   await expect(page.locator('#zoom-value')).toHaveText(/\d+\s?%/);
 
   // Export is independent of the zoom level.
+  await page.click('#btn-annot-done'); // Save is hidden while an object is selected
   const out = await save(page);
   const item = (await inspectPdf(out.bytes))[0].items.find((i) => /\d{2}\/\d{2}\/\d{4}/.test(i.str));
   expect(Math.abs(item.x - posBefore.x)).toBeLessThan(2);

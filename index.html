@@ -113,6 +113,11 @@
         </div>
         <button type="button" class="fab" id="btn-edit" data-i18n-aria="mode.edit.aria"><svg aria-hidden="true"><use href="#i-edit"/></svg><span data-i18n="mode.edit"></span></button>
         <button type="button" class="fab" id="btn-save" data-i18n-aria="action.save.aria"><svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span></button>
+        <div class="ctxbar" id="ctxbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
+          <button type="button" class="icon-btn" id="btn-annot-edit" data-i18n-aria="selection.edit" data-i18n-title="selection.edit"><svg aria-hidden="true"><use href="#i-edit"/></svg></button>
+          <button type="button" class="icon-btn danger" id="btn-annot-delete" data-i18n-aria="selection.delete" data-i18n-title="selection.delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
+          <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+        </div>
         <div class="stage" id="stage">
           <div class="stage-inner" id="stage-inner">
             <div class="page" id="page">
@@ -150,8 +155,7 @@
             <div class="menu up" id="align-menu" role="menu" hidden></div>
           </div>
         </div>
-        <button type="button" class="icon-btn danger" id="btn-annot-delete" data-i18n-aria="selection.delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
-        <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" class="icon-btn primary" id="btn-format-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
       </div>
     </section>
   </main>

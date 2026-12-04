@@ -125,5 +125,6 @@
   "color.green": "Vert",
   "align.left": "Aligner à gauche",
   "align.center": "Centrer",
-  "align.right": "Aligner à droite"
+  "align.right": "Aligner à droite",
+  "selection.edit": "Modifier le texte"
 }
