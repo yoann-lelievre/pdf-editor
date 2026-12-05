@@ -154,5 +154,16 @@
   "save.protect.errorMismatch": "Die beiden Passwörter stimmen nicht überein.",
   "image.hintAria": "Bild im Dokument: zum Auswählen antippen",
   "image.aria": "Bild im Dokument. Ziehen zum Verschieben, Griff zum Ändern der Größe",
-  "selection.replace": "Bild ersetzen"
+  "selection.replace": "Bild ersetzen",
+  "label.pages": "Seiten",
+  "label.language": "Sprache",
+  "label.edit": "Bearbeiten",
+  "label.replace": "Ersetzen",
+  "label.delete": "Löschen",
+  "label.smaller": "Kleiner",
+  "label.larger": "Größer",
+  "label.color": "Farbe",
+  "label.align": "Ausrichten",
+  "label.collapse": "Einklappen",
+  "label.exit": "Beenden"
 }

@@ -154,5 +154,16 @@
   "save.protect.errorMismatch": "Les deux mots de passe ne correspondent pas.",
   "image.hintAria": "Image du document : touchez pour la sélectionner",
   "image.aria": "Image du document. Glissez pour déplacer, poignée pour redimensionner",
-  "selection.replace": "Remplacer l’image"
+  "selection.replace": "Remplacer l’image",
+  "label.pages": "Pages",
+  "label.language": "Langue",
+  "label.edit": "Modifier",
+  "label.replace": "Remplacer",
+  "label.delete": "Supprimer",
+  "label.smaller": "Réduire",
+  "label.larger": "Agrandir",
+  "label.color": "Couleur",
+  "label.align": "Aligner",
+  "label.collapse": "Masquer",
+  "label.exit": "Quitter"
 }

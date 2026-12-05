@@ -63,3 +63,36 @@ for (const lang of ['de', 'fr', 'en']) {
     expect(issues).toEqual([]);
   });
 }
+
+/** Every icon button shows its name, under the icon (never beside it, never missing). */
+async function unlabeledIcons(page) {
+  return page.evaluate(() => {
+    const issues = [];
+    for (const b of document.querySelectorAll('button, label.lang')) {
+      const r = b.getBoundingClientRect();
+      if (!r.width || getComputedStyle(b).visibility === 'hidden' || b.closest('[hidden], .menu, .thumbs, dialog')) continue;
+      const icon = b.querySelector(':scope svg, :scope .swatch');
+      if (!icon) continue;
+      const label = [...b.querySelectorAll('span')].find((s) => !s.classList.contains('swatch') && s.textContent.trim() && s.getBoundingClientRect().width);
+      const name = b.id || b.className;
+      if (!label) { issues.push(`no label: ${name}`); continue; }
+      const i = icon.getBoundingClientRect();
+      const l = label.getBoundingClientRect();
+      if (l.top < i.bottom - 1) issues.push(`label not under the icon: ${name}`);
+    }
+    return issues;
+  });
+}
+
+for (const project of ['read', 'edit']) {
+  test(`13b. icon buttons always show their name under the icon (${project})`, async ({ app: { page } }) => {
+    await page.selectOption('#lang-select', 'de');
+    await openPdf(page, 'multi.pdf', { edit: project === 'edit' });
+    const issues = [...await unlabeledIcons(page)];
+    if (project === 'edit') {
+      await page.click('#btn-text');
+      issues.push(...await unlabeledIcons(page));
+    }
+    expect(issues).toEqual([]);
+  });
+}

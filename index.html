@@ -67,9 +67,10 @@
       <button type="button" class="tb primary" id="btn-save" disabled data-i18n-aria="action.save.aria">
         <svg aria-hidden="true"><use href="#i-save"/></svg><span data-i18n="action.save"></span>
       </button>
-      <button type="button" class="icon-btn" id="btn-fullscreen" data-i18n-aria="fullscreen.enter" data-i18n-title="fullscreen.enter"><svg aria-hidden="true"><use href="#i-fullscreen"/></svg></button>
+      <button type="button" class="icon-btn" id="btn-fullscreen" data-i18n-aria="fullscreen.enter" data-i18n-title="fullscreen.enter"><svg aria-hidden="true"><use href="#i-fullscreen"/></svg><span class="lbl" data-i18n="fullscreen.enter"></span></button>
       <label class="lang" data-i18n-title="lang.label">
         <svg aria-hidden="true"><use href="#i-globe"/></svg>
+        <span class="lbl" data-i18n="label.language" aria-hidden="true"></span>
         <!-- Transparent native select over the globe: only the icon shows, the names appear in the open menu. -->
         <select id="lang-select" data-i18n-aria="lang.label">
           <option value="de" data-i18n="lang.de"></option>
@@ -98,15 +99,15 @@
       </nav>
       <div class="viewer" id="viewer">
         <div class="pager">
-          <button type="button" class="icon-btn" id="btn-thumbs" aria-controls="thumbs-wrap" data-i18n-aria="panel.thumbs" data-i18n-title="panel.thumbs"><svg aria-hidden="true"><use href="#i-thumbs"/></svg></button>
+          <button type="button" class="icon-btn" id="btn-thumbs" aria-controls="thumbs-wrap" data-i18n-aria="panel.thumbs" data-i18n-title="panel.thumbs"><svg aria-hidden="true"><use href="#i-thumbs"/></svg><span class="lbl" data-i18n="label.pages"></span></button>
           <span id="page-indicator" class="page-indicator" aria-live="polite"></span>
           <div class="menu-anchor">
-            <button type="button" class="icon-btn" id="btn-zoom" data-i18n-aria="zoom.menu" data-i18n-title="zoom.menu"><svg aria-hidden="true"><use href="#i-zoom"/></svg></button>
+            <button type="button" class="icon-btn" id="btn-zoom" data-i18n-aria="zoom.menu" data-i18n-title="zoom.menu"><svg aria-hidden="true"><use href="#i-zoom"/></svg><span class="lbl" data-i18n="zoom.menu"></span></button>
             <div class="menu zoom-menu" id="zoom-menu" role="group" data-i18n-aria="zoom.menu" hidden>
               <div class="menu-row">
-                <button type="button" class="icon-btn" id="btn-zoom-out" data-i18n-aria="zoom.out"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+                <button type="button" class="icon-btn" id="btn-zoom-out" data-i18n-aria="zoom.out"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="lbl" data-i18n="label.smaller"></span></button>
                 <span class="zoom-value" id="zoom-value" aria-live="polite"></span>
-                <button type="button" class="icon-btn" id="btn-zoom-in" data-i18n-aria="zoom.in"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+                <button type="button" class="icon-btn" id="btn-zoom-in" data-i18n-aria="zoom.in"><svg aria-hidden="true"><use href="#i-plus"/></svg><span class="lbl" data-i18n="label.larger"></span></button>
               </div>
               <button type="button" class="menu-item" id="btn-zoom-width"><svg aria-hidden="true"><use href="#i-fit-width"/></svg><span data-i18n="zoom.fitWidth"></span></button>
               <button type="button" class="menu-item" id="btn-zoom-page"><svg aria-hidden="true"><use href="#i-fit-page"/></svg><span data-i18n="zoom.fitPage"></span></button>
@@ -114,10 +115,10 @@
           </div>
         </div>
         <div class="ctxbar" id="ctxbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
-          <button type="button" class="icon-btn" id="btn-annot-edit" data-i18n-aria="selection.edit" data-i18n-title="selection.edit"><svg aria-hidden="true"><use href="#i-edit"/></svg></button>
-          <button type="button" class="icon-btn" id="btn-annot-replace" data-i18n-aria="selection.replace" data-i18n-title="selection.replace" hidden><svg aria-hidden="true"><use href="#i-image"/></svg></button>
-          <button type="button" class="icon-btn danger" id="btn-annot-delete" data-i18n-aria="selection.delete" data-i18n-title="selection.delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
-          <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+          <button type="button" class="icon-btn" id="btn-annot-edit" data-i18n-aria="selection.edit" data-i18n-title="selection.edit"><svg aria-hidden="true"><use href="#i-edit"/></svg><span class="lbl" data-i18n="label.edit"></span></button>
+          <button type="button" class="icon-btn" id="btn-annot-replace" data-i18n-aria="selection.replace" data-i18n-title="selection.replace" hidden><svg aria-hidden="true"><use href="#i-image"/></svg><span class="lbl" data-i18n="label.replace"></span></button>
+          <button type="button" class="icon-btn danger" id="btn-annot-delete" data-i18n-aria="selection.delete" data-i18n-title="selection.delete"><svg aria-hidden="true"><use href="#i-trash"/></svg><span class="lbl" data-i18n="label.delete"></span></button>
+          <button type="button" class="icon-btn primary" id="btn-annot-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="lbl" data-i18n="selection.done"></span></button>
         </div>
         <div class="stage-row">
         <div class="stage" id="stage">
@@ -143,28 +144,28 @@
         <button type="button" class="tool" id="btn-move-left" data-i18n-aria="tool.moveLeft.aria"><svg aria-hidden="true"><use href="#i-left"/></svg><span data-i18n="tool.moveLeft"></span></button>
         <button type="button" class="tool" id="btn-move-right" data-i18n-aria="tool.moveRight.aria"><svg aria-hidden="true"><use href="#i-right"/></svg><span data-i18n="tool.moveRight"></span></button>
         <button type="button" class="tool danger" id="btn-delete-page"><svg aria-hidden="true"><use href="#i-trash"/></svg><span data-i18n="tool.deletePage"></span></button>
-        <button type="button" class="icon-btn collapse-btn" id="btn-tools-collapse" aria-controls="toolbar" aria-expanded="true" data-i18n-aria="panel.toolsHide" data-i18n-title="panel.toolsHide"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+        <button type="button" class="icon-btn collapse-btn" id="btn-tools-collapse" aria-controls="toolbar" aria-expanded="true" data-i18n-aria="panel.toolsHide" data-i18n-title="panel.toolsHide"><svg aria-hidden="true"><use href="#i-down"/></svg><span class="lbl" data-i18n="label.collapse"></span></button>
       </div>
       <div class="panel-handle" id="tools-handle">
         <button type="button" class="handle-btn" id="btn-tools-expand" aria-controls="toolbar" aria-expanded="false"><svg aria-hidden="true"><use href="#i-up"/></svg><span data-i18n="panel.toolsShow"></span></button>
       </div>
       <div class="toolbar formatbar" id="formatbar" role="toolbar" data-i18n-aria="selection.aria" hidden>
         <div class="fmt-group fmt-text" id="fmt-text">
-          <button type="button" class="icon-btn" id="btn-size-down" data-i18n-aria="selection.smaller"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+          <button type="button" class="icon-btn" id="btn-size-down" data-i18n-aria="selection.smaller"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="lbl" data-i18n="label.smaller"></span></button>
           <span id="size-value" class="size-value"></span>
-          <button type="button" class="icon-btn" id="btn-size-up" data-i18n-aria="selection.larger"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
-          <button type="button" class="icon-btn fmt-toggle" id="btn-bold" aria-pressed="false" data-i18n-aria="format.bold" data-i18n-title="format.bold"><svg aria-hidden="true"><use href="#i-bold"/></svg></button>
-          <button type="button" class="icon-btn fmt-toggle" id="btn-italic" aria-pressed="false" data-i18n-aria="format.italic" data-i18n-title="format.italic"><svg aria-hidden="true"><use href="#i-italic"/></svg></button>
+          <button type="button" class="icon-btn" id="btn-size-up" data-i18n-aria="selection.larger"><svg aria-hidden="true"><use href="#i-plus"/></svg><span class="lbl" data-i18n="label.larger"></span></button>
+          <button type="button" class="icon-btn fmt-toggle" id="btn-bold" aria-pressed="false" data-i18n-aria="format.bold" data-i18n-title="format.bold"><svg aria-hidden="true"><use href="#i-bold"/></svg><span class="lbl" data-i18n="format.bold"></span></button>
+          <button type="button" class="icon-btn fmt-toggle" id="btn-italic" aria-pressed="false" data-i18n-aria="format.italic" data-i18n-title="format.italic"><svg aria-hidden="true"><use href="#i-italic"/></svg><span class="lbl" data-i18n="format.italic"></span></button>
           <div class="menu-anchor">
-            <button type="button" class="icon-btn" id="btn-color" aria-controls="color-menu" data-i18n-aria="format.color" data-i18n-title="format.color"><span class="swatch" id="color-swatch"></span></button>
+            <button type="button" class="icon-btn" id="btn-color" aria-controls="color-menu" data-i18n-aria="format.color" data-i18n-title="format.color"><span class="swatch" id="color-swatch"></span><span class="lbl" data-i18n="label.color"></span></button>
             <div class="menu up" id="color-menu" role="menu" hidden></div>
           </div>
           <div class="menu-anchor">
-            <button type="button" class="icon-btn" id="btn-align" aria-controls="align-menu" data-i18n-aria="format.align" data-i18n-title="format.align"><svg aria-hidden="true"><use href="#i-align-left" id="align-icon"/></svg></button>
+            <button type="button" class="icon-btn" id="btn-align" aria-controls="align-menu" data-i18n-aria="format.align" data-i18n-title="format.align"><svg aria-hidden="true"><use href="#i-align-left" id="align-icon"/></svg><span class="lbl" data-i18n="label.align"></span></button>
             <div class="menu up" id="align-menu" role="menu" hidden></div>
           </div>
         </div>
-        <button type="button" class="icon-btn primary" id="btn-format-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" class="icon-btn primary" id="btn-format-done" data-i18n-aria="selection.done" data-i18n-title="selection.done"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="lbl" data-i18n="selection.done"></span></button>
       </div>
     </section>
   </main>
@@ -280,7 +281,7 @@
     </div>
   </dialog>
 
-  <button type="button" class="exit-fullscreen" id="btn-exit-fullscreen" data-i18n-aria="fullscreen.exit" data-i18n-title="fullscreen.exit"><svg aria-hidden="true"><use href="#i-exit-fullscreen"/></svg></button>
+  <button type="button" class="exit-fullscreen" id="btn-exit-fullscreen" data-i18n-aria="fullscreen.exit" data-i18n-title="fullscreen.exit"><svg aria-hidden="true"><use href="#i-exit-fullscreen"/></svg><span class="lbl" data-i18n="label.exit"></span></button>
   <div id="busy" class="busy" hidden>
     <div class="spinner" aria-hidden="true"></div>
     <p id="busy-text" role="status"></p>

@@ -154,5 +154,16 @@
   "save.protect.errorMismatch": "The two passwords do not match.",
   "image.hintAria": "Document image: tap to select it",
   "image.aria": "Document image. Drag to move, use the handle to resize",
-  "selection.replace": "Replace the image"
+  "selection.replace": "Replace the image",
+  "label.pages": "Pages",
+  "label.language": "Language",
+  "label.edit": "Edit",
+  "label.replace": "Replace",
+  "label.delete": "Delete",
+  "label.smaller": "Smaller",
+  "label.larger": "Larger",
+  "label.color": "Colour",
+  "label.align": "Align",
+  "label.collapse": "Hide",
+  "label.exit": "Exit"
 }
