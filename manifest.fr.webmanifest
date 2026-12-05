@@ -1,6 +1,6 @@
 {
-  "name": "Éditeur PDF",
-  "short_name": "PDF",
+  "name": "yPDF",
+  "short_name": "yPDF",
   "description": "Modifiez vos PDF directement sur votre appareil : fusion, réorganisation, texte, date et signature. Hors ligne, sans envoi de fichiers.",
   "lang": "fr",
   "dir": "ltr",

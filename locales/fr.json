@@ -1,6 +1,6 @@
 {
-  "app.name": "Éditeur PDF",
-  "app.shortName": "PDF",
+  "app.name": "yPDF",
+  "app.shortName": "yPDF",
   "app.description": "Modifiez vos PDF directement sur votre appareil : fusion, réorganisation, texte, date et signature. Hors ligne, sans envoi de fichiers.",
   "lang.label": "Langue",
   "lang.de": "Deutsch",

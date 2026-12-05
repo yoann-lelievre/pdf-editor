@@ -1,6 +1,6 @@
 {
-  "app.name": "PDF Editor",
-  "app.shortName": "PDF",
+  "app.name": "yPDF",
+  "app.shortName": "yPDF",
   "app.description": "Edit PDFs right on your device: merge, reorder, add text, the date and your signature. Works offline, nothing is uploaded.",
   "lang.label": "Language",
   "lang.de": "Deutsch",

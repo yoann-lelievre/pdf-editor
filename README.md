@@ -1,4 +1,4 @@
-# PDF Editor (PWA)
+# yPDF (PWA)
 
 Éditeur de PDF qui tourne **entièrement dans le navigateur**. Une fois installé, il fonctionne hors ligne, en allemand, anglais et français.
 Les fichiers ouverts ne quittent jamais l'appareil. Aucun serveur applicatif, aucun CDN, aucune police externe, aucune télémétrie.
@@ -58,7 +58,7 @@ URL de production : https://yoann-lelievre.github.io/pdf-editor/
 - **Formatage du texte** : Helvetica, avec quatre couleurs et trois alignements. Pas de soulignement, ni de police personnalisée.
 - **Clavier virtuel** : le positionnement repose sur `visualViewport`. Il est vérifié par émulation (Playwright) ; un contrôle sur appareil réel reste nécessaire (voir la liste ci-dessous).
 - **Ouvrir avec / Partager** :
-  - « Ouvrir avec » n'existe que sur ordinateur (Chrome, Edge), une fois l'app installée. Chrome Android ne gère pas encore `file_handlers` : sur Android, utiliser **Partager → PDF-Editor**.
+  - « Ouvrir avec » n'existe que sur ordinateur (Chrome, Edge), une fois l'app installée. Chrome Android ne gère pas encore `file_handlers` : sur Android, utiliser **Partager → yPDF**.
   - Le partage vers l'app demande une installation par **Chrome** (WebAPK). Brave et d'autres navigateurs installent parfois un simple raccourci, qui n'apparaît pas dans la feuille de partage.
   - iOS / iPadOS ne propose ni l'un ni l'autre aux web apps : ouvrir le fichier depuis l'app.
 - La barre de défilement du document n'apparaît qu'avec une souris ou un pavé tactile. Les pages s'affichent une par une : ce n'est pas un défilement continu.
@@ -74,7 +74,7 @@ URL de production : https://yoann-lelievre.github.io/pdf-editor/
 7. Remplir un formulaire, enregistrer « modifiable », puis rouvrir la copie dans un autre lecteur PDF.
 8. Ouvrir un PDF protégé ; enregistrer une copie avec mot de passe et vérifier qu'elle le demande ailleurs.
 9. Déplacer, remplacer et supprimer une image d'un PDF (logo par exemple).
-10. App installée par Chrome (Android) : depuis un gestionnaire de fichiers ou un e-mail, **Partager → PDF-Editor** ouvre le PDF. Sur ordinateur : clic droit sur un PDF → **Ouvrir avec → PDF-Editor**.
+10. App installée par Chrome (Android) : depuis un gestionnaire de fichiers ou un e-mail, **Partager → yPDF** ouvre le PDF. Sur ordinateur : clic droit sur un PDF → **Ouvrir avec → yPDF**.
 
 ## Architecture
 | Fichier | Rôle |

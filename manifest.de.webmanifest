@@ -1,6 +1,6 @@
 {
-  "name": "PDF-Editor",
-  "short_name": "PDF",
+  "name": "yPDF",
+  "short_name": "yPDF",
   "description": "PDFs direkt auf dem Gerät bearbeiten: zusammenführen, umsortieren, Text, Datum und Unterschrift hinzufügen. Offline, ohne Datei-Upload.",
   "lang": "de",
   "dir": "ltr",

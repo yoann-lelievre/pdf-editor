@@ -1,6 +1,6 @@
 {
-  "app.name": "PDF-Editor",
-  "app.shortName": "PDF",
+  "app.name": "yPDF",
+  "app.shortName": "yPDF",
   "app.description": "PDFs direkt auf dem Gerät bearbeiten: zusammenführen, umsortieren, Text, Datum und Unterschrift hinzufügen. Offline, ohne Datei-Upload.",
   "lang.label": "Sprache",
   "lang.de": "Deutsch",

@@ -28,7 +28,7 @@ test('11b. switching language is immediate, keeps the open document, persists', 
   await expect(page.locator('#page-scroll')).toHaveAttribute('aria-label', 'Dokument durchblättern');
   await expect(page.locator('#thumbs .thumb-btn').first()).toHaveAttribute('aria-label', /^Seite 1 von 4/);
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', 'manifest.de.webmanifest');
-  await expect(page).toHaveTitle('PDF-Editor');
+  await expect(page).toHaveTitle('yPDF');
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /PDFs direkt auf dem Gerät/);
   // Document still there, same page selected, annotation kept.
   await expect(page.locator('#page-indicator')).toHaveText('3 / 4');
